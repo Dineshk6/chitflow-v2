@@ -24,13 +24,13 @@ export default function LandingPage() {
           <div className="flex items-center gap-2">
             <Link
               href="/auth/member/login"
-              className="h-9 px-3.5 rounded-full bg-[#F4F5F7] text-[#181A20] text-xs font-bold flex items-center justify-center hover:bg-[#EAECEF] transition-colors"
+              className="min-h-10 px-4 py-2 rounded-full bg-[#F4F5F7] text-[#181A20] text-xs font-bold inline-flex items-center justify-center hover:bg-[#EAECEF] transition-colors"
             >
               Member
             </Link>
             <Link
               href="/auth/admin/login"
-              className="h-9 px-4 rounded-full bg-[#FF5200] text-white text-xs font-bold flex items-center justify-center shadow-xs shadow-[#FF5200]/20 hover:bg-[#E64A00] transition-colors"
+              className="min-h-10 px-4 py-2 rounded-full bg-[#FF5200] text-white text-xs font-bold inline-flex items-center justify-center shadow-xs shadow-[#FF5200]/20 hover:bg-[#E64A00] transition-colors"
             >
               Agent Login
             </Link>
@@ -95,7 +95,7 @@ export default function LandingPage() {
             <div className="mt-6">
               <Link
                 href="/auth/member/login"
-                className="w-full h-12 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm shadow-[#FF5200]/20 transition-all active:scale-[0.98]"
+                className="w-full min-h-12 px-6 py-3.5 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm shadow-[#FF5200]/20 transition-all active:scale-[0.98]"
               >
                 Member Sign In
                 <ArrowRight size={17} />
@@ -123,17 +123,17 @@ export default function LandingPage() {
               </p>
             </div>
 
-            <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
+            <div className="mt-6 flex flex-col sm:flex-row gap-3">
               <Link
                 href="/auth/admin/login"
-                className="flex-1 h-12 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm shadow-[#FF5200]/20 transition-all active:scale-[0.98]"
+                className="w-full sm:flex-1 min-h-12 px-6 py-3.5 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm shadow-[#FF5200]/20 transition-all active:scale-[0.98]"
               >
                 Agent Sign In
                 <ArrowRight size={17} />
               </Link>
               <Link
                 href="/auth/admin/register"
-                className="sm:w-auto h-12 px-5 rounded-2xl border border-[#E2E5EC] bg-white hover:bg-[#F8F9FB] text-[#181A20] font-bold text-sm flex items-center justify-center transition-all active:scale-[0.98]"
+                className="w-full sm:w-auto min-h-12 px-6 py-3.5 rounded-2xl border border-[#E2E5EC] bg-white hover:bg-[#F8F9FB] text-[#181A20] font-bold text-sm flex items-center justify-center transition-all active:scale-[0.98]"
               >
                 Create Account
               </Link>

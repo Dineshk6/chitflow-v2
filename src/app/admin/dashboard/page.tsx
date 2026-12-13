@@ -62,6 +62,7 @@ import { arrearsIntoMonth, baseInstallment } from '@/lib/arrears';
 import SchemePdfModal from '@/components/admin/SchemePdfModal';
 import UnpaidQueueModal from '@/components/admin/UnpaidQueueModal';
 import ChitMatrixModal from '@/components/admin/ChitMatrixModal';
+import GroupAuctionPanel from '@/components/admin/GroupAuctionPanel';
 
 const getGroupSlug = (group: any) => {
   if (!group) return '';
@@ -91,7 +92,7 @@ function DashboardContent() {
   const queryParam = searchParams.get('q') || '';
   const [groups, setGroups] = useState<any[]>([]);
   const [selectedGroup, setSelectedGroup] = useState<any | null>(null);
-  const [activeTab, setActiveTab] = useState<'members' | 'payments'>('payments');
+  const [activeTab, setActiveTab] = useState<'members' | 'payments' | 'auction'>('payments');
   const [isLoadingGroups, setIsLoadingGroups] = useState(true);
   const [groupSearchQuery, setGroupSearchQuery] = useState(queryParam);
 
@@ -1735,8 +1736,8 @@ function DashboardContent() {
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 p-1 bg-[#F4F5F7] rounded-xl">
-                    {(['payments', 'members'] as const).map((tab) => (
+                  <div className="grid grid-cols-3 p-1 bg-[#F4F5F7] rounded-xl">
+                    {(['payments', 'auction', 'members'] as const).map((tab) => (
                       <button
                         key={tab}
                         type="button"
@@ -1746,7 +1747,7 @@ function DashboardContent() {
                           activeTab === tab ? 'bg-[#FF5200] text-white shadow-xs' : 'text-[#686B78]'
                         )}
                       >
-                        {tab === 'payments' ? 'Payments' : 'Members'}
+                        {tab === 'payments' ? 'Payments' : tab === 'auction' ? 'Auction' : 'Members'}
                       </button>
                     ))}
                   </div>
@@ -1799,7 +1800,7 @@ function DashboardContent() {
                     </div>
 
                     <div className="flex w-auto p-1 bg-[#F4F5F7] rounded-2xl border border-[#ECEEF2]">
-                      {(['payments', 'members'] as const).map((tab) => (
+                      {(['payments', 'auction', 'members'] as const).map((tab) => (
                         <button
                           key={tab}
                           type="button"
@@ -1811,7 +1812,7 @@ function DashboardContent() {
                               : 'text-[#686B78] hover:text-[#181A20]'
                           )}
                         >
-                          {tab === 'payments' ? 'Payments' : 'Members'}
+                          {tab === 'payments' ? 'Payments' : tab === 'auction' ? 'Auction' : 'Members'}
                         </button>
                       ))}
                     </div>
@@ -2482,6 +2483,18 @@ function DashboardContent() {
                       )}
                     </div>
                   </div>
+                )}
+
+                {/* ---------------- AUCTION & WINNERS TAB ---------------- */}
+                {activeTab === 'auction' && (
+                  <GroupAuctionPanel
+                    group={selectedGroup}
+                    members={members}
+                    selectedMonth={selectedMonth}
+                    onUpdated={async () => {
+                      await Promise.all([fetchGroups(), fetchGroupMembers(selectedGroup.id)]);
+                    }}
+                  />
                 )}
 
                 {/* ---------------- MEMBERS DIRECTORY TAB ---------------- */}

@@ -33,14 +33,16 @@ export async function GET(
         },
         auctions: {
           include: {
-            winner: { select: { id: true, name: true } },
+            winner: { select: { id: true, name: true, phone: true } },
+            winnerMembership: { select: { id: true, customName: true } },
             bids: {
               include: {
-                user: { select: { id: true, name: true } }
+                user: { select: { id: true, name: true, phone: true } }
               },
-              orderBy: { amount: 'desc' }
+              orderBy: { createdAt: 'asc' }
             }
-          }
+          },
+          orderBy: { month: 'asc' }
         },
         payments: {
           include: {

@@ -46,6 +46,7 @@ import { arrearsIntoMonth, baseInstallment } from '@/lib/arrears';
 import SchemePdfModal from '@/components/admin/SchemePdfModal';
 import UnpaidQueueModal from '@/components/admin/UnpaidQueueModal';
 import ChitMatrixModal from '@/components/admin/ChitMatrixModal';
+import GroupAuctionPanel from '@/components/admin/GroupAuctionPanel';
 
 export default function GroupDetailsPage() {
   const { data: session } = useSession();
@@ -56,6 +57,13 @@ export default function GroupDetailsPage() {
   const [activeTab, setActiveTab] = useState('overview');
   const [group, setGroup] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const tabParam = new URLSearchParams(window.location.search).get('tab');
+    if (tabParam === 'auction' || tabParam === 'payments' || tabParam === 'members' || tabParam === 'overview') {
+      setActiveTab(tabParam);
+    }
+  }, []);
 
   // Group Edit States
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -69,9 +77,7 @@ export default function GroupDetailsPage() {
   const [editDueDay, setEditDueDay] = useState<string>('');
   const [isUpdatingGroup, setIsUpdatingGroup] = useState(false);
 
-  // Auction States
-  const [currentAuction, setCurrentAuction] = useState<any>(null);
-  const [isUpdatingAuction, setIsUpdatingAuction] = useState(false);
+  // Auction / UI States
   const [showMobileTools, setShowMobileTools] = useState(false);
   const [paymentModes, setPaymentModes] = useState<{ [memberKey: string]: 'CASH' | 'UPI' | 'BANK' }>({});
   const [isQueueOpen, setIsQueueOpen] = useState(false);
@@ -188,8 +194,6 @@ export default function GroupDetailsPage() {
       const data = await res.json();
       if (res.ok) {
         setGroup(data);
-        const auction = data.auctions?.find((a: any) => a.status === 'OPEN' || a.status === 'UPCOMING');
-        setCurrentAuction(auction);
       }
     } catch (error) {
       toast.error("Failed to fetch group details");
@@ -358,75 +362,6 @@ export default function GroupDetailsPage() {
       toast.error("Something went wrong");
     } finally {
       setApprovingMemberId(null);
-    }
-  };
-
-  const getNextAuctionMonth = () => {
-    const duration = Math.max(1, Number(group?.duration) || 1);
-    const wonMonths = new Set(
-      (group?.auctions || [])
-        .filter((a: any) => Boolean(a.winnerId))
-        .map((a: any) => Number(a.month))
-    );
-    const preferred = Number(selectedMonth) || Number(group?.currentMonth) || 1;
-    if (!wonMonths.has(preferred)) return preferred;
-    for (let m = 1; m <= duration; m++) {
-      if (!wonMonths.has(m)) return m;
-    }
-    return preferred;
-  };
-
-  const handleScheduleAuction = async () => {
-    const targetMonth = getNextAuctionMonth();
-    try {
-      const res = await fetch('/api/admin/auctions/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          groupId,
-          month: targetMonth,
-          prizeValue: group.totalAmount
-        }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        toast.success(`Month ${targetMonth} auction scheduled!`);
-        fetchGroupDetails();
-      } else {
-        toast.error(data.error || 'Failed to schedule auction');
-      }
-    } catch {
-      toast.error("Something went wrong");
-    }
-  };
-
-  const handleAuctionStatus = async (status: string, winnerId?: string) => {
-    if (!currentAuction) return;
-    setIsUpdatingAuction(true);
-    try {
-      const res = await fetch('/api/admin/auctions', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          auctionId: currentAuction.id,
-          status,
-          ...(winnerId ? { winnerId } : {}),
-        }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        toast.success(winnerId ? 'Auction winner finalized!' : `Auction is now ${status}`);
-        fetchGroupDetails();
-        if (winnerId && group?.id) {
-          fetchGroupMembers(group.id);
-        }
-      } else {
-        toast.error(data.error || 'Failed to update auction');
-      }
-    } catch (error) {
-      toast.error("Something went wrong");
-    } finally {
-      setIsUpdatingAuction(false);
     }
   };
 
@@ -1610,105 +1545,15 @@ export default function GroupDetailsPage() {
 
             {/* LIVE AUCTION TAB */}
             {activeTab === 'auction' && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5">
-                {!currentAuction ? (
-                  <div className="text-center py-16 px-4 bg-white border border-dashed border-[#ECEEF2] rounded-[22px]">
-                    <p className="text-[#686B78] font-semibold mb-4">
-                      No open auction right now. Ready to open Month {getNextAuctionMonth()}.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleScheduleAuction}
-                      className="h-11 px-6 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-extrabold text-sm cursor-pointer"
-                    >
-                      Schedule Month {getNextAuctionMonth()} Auction
-                    </button>
-                  </div>
-                ) : (
-                  <div className="bg-white p-6 sm:p-8 rounded-[22px] border border-[#ECEEF2] shadow-xs max-w-xl mx-auto text-center">
-                    <span className="inline-flex px-3 py-1 rounded-full bg-[#FFF3EC] text-[#FF5200] text-xs font-extrabold mb-3">
-                      Month {currentAuction.month} Auction
-                    </span>
-                    <h3 className="text-2xl font-extrabold text-[#181A20] mb-6">Live Bidding Panel</h3>
-                    <div className="grid grid-cols-2 gap-3.5 mb-6">
-                      <div className="bg-[#F8F9FB] p-4 rounded-2xl border border-[#ECEEF2]">
-                        <p className="text-[11px] text-[#686B78] font-bold uppercase mb-1">Prize Value</p>
-                        <p className="text-xl font-extrabold text-[#181A20] tabular-nums">{formatCurrency(currentAuction.prizeValue)}</p>
-                      </div>
-                      <div className="bg-[#FFF3EC] p-4 rounded-2xl border border-[#FFD9C4]">
-                        <p className="text-[11px] text-[#FF5200] font-bold uppercase mb-1">Winning Bid</p>
-                        <p className="text-xl font-extrabold text-[#FF5200] tabular-nums">{formatCurrency(currentAuction.winningBid || 0)}</p>
-                      </div>
-                    </div>
-                    {currentAuction.status === 'UPCOMING' && (
-                      <button
-                        type="button"
-                        onClick={() => handleAuctionStatus('OPEN')}
-                        disabled={isUpdatingAuction}
-                        className="w-full h-12 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-extrabold text-sm cursor-pointer"
-                      >
-                        Start Auction
-                      </button>
-                    )}
-                    {currentAuction.status === 'OPEN' && (
-                      <button
-                        type="button"
-                        onClick={() => handleAuctionStatus('CLOSED')}
-                        disabled={isUpdatingAuction}
-                        className="w-full h-12 rounded-2xl bg-[#181A20] hover:bg-black text-white font-extrabold text-sm cursor-pointer"
-                      >
-                        Close Auction
-                      </button>
-                    )}
-
-                    {/* Incoming Member Bids / Lift Requests */}
-                    <div className="mt-6 pt-5 border-t border-slate-100 text-left space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#181A20]">
-                          Member Bids &amp; Requests ({currentAuction.bids?.length || 0})
-                        </h4>
-                        <span className="text-[11px] font-bold text-[#686B78]">
-                          Live portal bids
-                        </span>
-                      </div>
-
-                      {!currentAuction.bids || currentAuction.bids.length === 0 ? (
-                        <div className="p-4 rounded-2xl bg-[#F8F9FB] border border-[#ECEEF2] text-xs font-semibold text-[#686B78] text-center">
-                          No member bids or lift requests yet.
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          {currentAuction.bids.map((bid: any) => (
-                            <div
-                              key={bid.id}
-                              className="p-3.5 rounded-2xl bg-[#F8F9FB] border border-[#ECEEF2] flex items-center justify-between gap-3"
-                            >
-                              <div className="min-w-0">
-                                <p className="text-sm font-extrabold text-[#181A20] truncate">
-                                  {bid.user?.name || 'Member'}
-                                </p>
-                                <p className="text-[11px] text-[#686B78] font-semibold">
-                                  {bid.amount > 0 ? `Bid ₹${Number(bid.amount).toLocaleString('en-IN')}` : 'Requested chit lift'} ·{' '}
-                                  {new Date(bid.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                                </p>
-                              </div>
-                              {currentAuction.status === 'OPEN' && bid.user?.id && (
-                                <button
-                                  type="button"
-                                  disabled={isUpdatingAuction}
-                                  onClick={() => handleAuctionStatus('CLOSED', bid.user.id)}
-                                  className="h-9 px-3.5 rounded-xl bg-[#FF5200] hover:bg-[#E64A00] text-white text-xs font-extrabold shrink-0 cursor-pointer disabled:opacity-50"
-                                >
-                                  Pick Winner
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                <GroupAuctionPanel
+                  group={group}
+                  members={members}
+                  selectedMonth={selectedMonth}
+                  onUpdated={async () => {
+                    await Promise.all([fetchGroupDetails(), fetchGroupMembers(group.id)]);
+                  }}
+                />
               </motion.div>
             )}
 

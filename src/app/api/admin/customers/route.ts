@@ -401,6 +401,7 @@ export async function PATCH(req: Request) {
         auction = await prisma.auction.update({
           where: { id: existingAuction.id },
           data: {
+            status: winnerUserId ? "CLOSED" : existingAuction.status,
             winnerId: winnerUserId,
             winnerMembershipId: winnerMemId,
             prizeValue: winnerUserId ? pVal : 0,
@@ -419,6 +420,21 @@ export async function PATCH(req: Request) {
             winningBid: winnerUserId ? wBid : 0,
             dividend: winnerUserId ? divVal : 0,
             status: "CLOSED"
+          }
+        });
+      }
+
+      if (winnerUserId && existingAuction?.winnerId !== winnerUserId && pVal > 0) {
+        const grp = await prisma.chitGroup.findUnique({
+          where: { id: groupId },
+          select: { name: true }
+        });
+        await prisma.notification.create({
+          data: {
+            userId: winnerUserId,
+            type: "success",
+            title: `You Won Month ${targetMonth} Chit!`,
+            message: `Your agent marked you as winner for Month ${targetMonth}${grp?.name ? ` in "${grp.name}"` : ""}. Lift amount ₹${Math.round(pVal).toLocaleString("en-IN")} will be paid to you.`,
           }
         });
       }

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 
 export async function POST(req: Request) {
   try {
-    const { memberId, auctionId, amount } = await req.json();
+    const { memberId, auctionId, membershipId, amount = 0 } = await req.json();
 
     if (!memberId || !auctionId) {
       return NextResponse.json(
@@ -24,7 +24,10 @@ export async function POST(req: Request) {
     }
 
     const membership = await prisma.groupMember.findFirst({
-      where: { userId: memberId, groupId: auction.groupId },
+      where:
+        membershipId && !String(membershipId).startsWith("admin-")
+          ? { id: String(membershipId), userId: memberId, groupId: auction.groupId }
+          : { userId: memberId, groupId: auction.groupId },
       include: { user: { select: { name: true } } },
     });
 
@@ -32,11 +35,27 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "You are not a member of this group" }, { status: 403 });
     }
 
+    const existingBid = await prisma.bid.findFirst({
+      where: { auctionId, userId: memberId },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (existingBid) {
+      return NextResponse.json(
+        {
+          message: "Agent already notified for this month!",
+          bid: existingBid,
+          alreadyRequested: true,
+        },
+        { status: 200 }
+      );
+    }
+
     const numericBid = Number(amount) || 0;
     const maxAllowed = auction.group.totalAmount * 0.5;
     if (numericBid < 0 || numericBid > maxAllowed) {
       return NextResponse.json(
-        { error: `Bid must be between ₹0 and ₹${Math.round(maxAllowed).toLocaleString("en-IN")}` },
+        { error: `Invalid amount` },
         { status: 400 }
       );
     }
@@ -49,36 +68,27 @@ export async function POST(req: Request) {
       },
     });
 
-    if (numericBid > (auction.winningBid || 0)) {
-      await prisma.auction.update({
-        where: { id: auctionId },
-        data: { winningBid: numericBid },
-      });
-    }
-
     const displayName = membership.customName || membership.user?.name || "Member";
+    const liftFormatted = Math.round(auction.prizeValue || 0).toLocaleString("en-IN");
     await prisma.notification.create({
       data: {
         userId: auction.group.adminId,
         type: "auction",
-        title: "New Auction Bid / Lift Request",
-        message:
-          numericBid > 0
-            ? `${displayName} placed a bid of ₹${numericBid.toLocaleString("en-IN")} for Month ${auction.month} in ${auction.group.name}.`
-            : `${displayName} requested to lift Month ${auction.month} chit in ${auction.group.name}.`,
+        title: "Chit Lift Request",
+        message: `${displayName} wants to lift Month ${auction.month} in ${auction.group.name}${auction.prizeValue > 0 ? ` (Lift amount: ₹${liftFormatted})` : ""}.`,
       },
     });
 
     return NextResponse.json(
       {
-        message: numericBid > 0 ? "Bid submitted successfully!" : "Lift request sent to your agent!",
+        message: "Notified your agent! Waiting for approval.",
         bid,
       },
       { status: 201 }
     );
   } catch (error) {
     console.error("Member bid error:", error);
-    return NextResponse.json({ error: "Failed to submit bid" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to notify agent" }, { status: 500 });
   }
 }
 

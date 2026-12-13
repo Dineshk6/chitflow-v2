@@ -5,7 +5,7 @@ import Link from 'next/link';
 import AdminLayout from '@/components/layout/AdminLayout';
 import PageWrapper from '@/components/layout/PageWrapper';
 import { formatCurrency, formatDate, cn } from '@/lib/utils';
-import { Trophy, Search, Calendar, User, Loader2, Inbox, CheckCircle2, Clock, Gavel } from 'lucide-react';
+import { Search, Calendar, User, Loader2, Inbox, CheckCircle2, Clock, Gavel, UserCheck, IndianRupee } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { ChitFilterTabs, type ChitTabGroup } from '@/components/admin/ChitFilterTabs';
@@ -44,6 +44,8 @@ export default function WinnersPage() {
   const [search, setSearch] = useState('');
   const [updatingPayoutId, setUpdatingPayoutId] = useState<string | null>(null);
   const [payoutModes, setPayoutModes] = useState<Record<string, 'CASH' | 'UPI' | 'BANK'>>({});
+  const [liftOverrides, setLiftOverrides] = useState<Record<string, string>>({});
+  const [acceptingBidKey, setAcceptingBidKey] = useState<string | null>(null);
 
   const fetchWinners = async () => {
     try {
@@ -90,7 +92,7 @@ export default function WinnersPage() {
   );
 
   const activeMonths = useMemo(
-    () => Array.from(new Set(groupAuctions.filter((a) => Boolean(a.winnerId) || (a.status === 'OPEN' && a.bids?.length)).map((a) => Number(a.month)))),
+    () => Array.from(new Set(groupAuctions.filter((a) => Boolean(a.winnerId) || a.status === 'OPEN').map((a) => Number(a.month)))),
     [groupAuctions]
   );
 
@@ -108,7 +110,7 @@ export default function WinnersPage() {
   );
 
   const openAuctions = useMemo(
-    () => scopedAuctions.filter((a) => a.status === 'OPEN' && Array.isArray(a.bids) && a.bids.length > 0),
+    () => scopedAuctions.filter((a) => a.status === 'OPEN'),
     [scopedAuctions]
   );
 
@@ -130,6 +132,37 @@ export default function WinnersPage() {
     [winners]
   );
   const pendingPayoutTotal = Math.max(0, totalPayout - disbursedTotal);
+
+  const handleAcceptRequest = async (auction: WinnerRecord, userId: string, memberName: string) => {
+    const rawLift = liftOverrides[auction.id];
+    const liftAmount = rawLift !== undefined && rawLift !== '' ? Number(rawLift) : Number(auction.prizeValue) || 0;
+    if (!liftAmount || liftAmount <= 0) {
+      toast.error('Enter a valid lift amount first');
+      return;
+    }
+    const key = `${auction.id}:${userId}`;
+    setAcceptingBidKey(key);
+    try {
+      const res = await fetch('/api/admin/auctions', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          auctionId: auction.id,
+          status: 'CLOSED',
+          winnerId: userId,
+          prizeValue: liftAmount,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to accept winner');
+      toast.success(`${memberName} accepted as Month ${auction.month} winner (₹${liftAmount.toLocaleString('en-IN')})`);
+      await fetchWinners();
+    } catch (err: any) {
+      toast.error(err.message || 'Could not accept winner');
+    } finally {
+      setAcceptingBidKey(null);
+    }
+  };
 
   const handleTogglePayout = async (winner: WinnerRecord) => {
     const isCurrentlyDisbursed = winner.payoutStatus === 'DISBURSED';
@@ -216,39 +249,98 @@ export default function WinnersPage() {
             </div>
           </div>
 
-          {/* Incoming Member Auction Bids */}
+          {/* Open Auctions & Incoming Member Lift Requests */}
           {openAuctions.length > 0 && (
-            <div className="bg-white rounded-[22px] border border-[#FFD9C4] p-4 space-y-3 shadow-xs">
-              <div className="flex items-center gap-2">
-                <span className="w-7 h-7 rounded-xl bg-[#FFF3EC] text-[#FF5200] flex items-center justify-center">
-                  <Gavel size={14} />
-                </span>
-                <div>
-                  <h2 className="text-sm font-extrabold text-[#181A20]">Incoming Auction Requests</h2>
-                  <p className="text-[11px] text-[#686B78]">Members interested in lifting an open month</p>
+            <div className="bg-white rounded-[22px] border border-[#FFD9C4] p-4 sm:p-5 space-y-3.5 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-xl bg-[#FFF3EC] text-[#FF5200] flex items-center justify-center shrink-0">
+                    <Gavel size={15} />
+                  </span>
+                  <div>
+                    <h2 className="text-sm font-extrabold text-[#181A20]">Open Auctions &amp; Lift Requests</h2>
+                    <p className="text-[11px] text-[#686B78]">Accept a requesting member to award this month&apos;s lift payout</p>
+                  </div>
                 </div>
               </div>
-              <div className="divide-y divide-slate-100">
-                {openAuctions.map((a) => (
-                  <div key={a.id} className="py-2.5 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-[#181A20] truncate">
-                        {a.group?.name} · Month {a.month}
-                      </p>
-                      <p className="text-[11px] text-[#686B78] truncate">
-                        {(a.bids || [])
-                          .map((b) => `${b.user?.name || 'Member'}${b.amount > 0 ? ` (${formatCurrency(b.amount)})` : ''}`)
-                          .join(', ')}
-                      </p>
+
+              <div className="space-y-3">
+                {openAuctions.map((a) => {
+                  const uniqueBids: AuctionBid[] = [];
+                  const seen = new Set<string>();
+                  for (const b of a.bids || []) {
+                    const uid = b.user?.id;
+                    if (!uid || seen.has(uid)) continue;
+                    seen.add(uid);
+                    uniqueBids.push(b);
+                  }
+                  const liftVal = liftOverrides[a.id] ?? String(Math.round(a.prizeValue || 0));
+
+                  return (
+                    <div key={a.id} className="rounded-2xl bg-[#F8F9FB] border border-[#ECEEF2] p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <div>
+                          <p className="text-xs font-extrabold text-[#181A20]">
+                            {a.group?.name} · Month {a.month}
+                          </p>
+                          <p className="text-[11px] text-[#686B78] font-semibold">
+                            {uniqueBids.length === 0
+                              ? 'Open — waiting for member notifications'
+                              : `${uniqueBids.length} member${uniqueBids.length === 1 ? '' : 's'} notified you`}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <div className="relative w-32">
+                            <IndianRupee size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#686B78]" />
+                            <input
+                              type="number"
+                              min={1}
+                              value={liftVal}
+                              onChange={(e) => setLiftOverrides((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                              aria-label="Lift amount"
+                              className="w-full h-8 pl-7 pr-2 rounded-xl border border-[#FFD9C4] bg-white text-xs font-extrabold text-[#181A20] tabular-nums outline-none focus:border-[#FF5200]"
+                            />
+                          </div>
+                          <Link
+                            href={`/admin/groups/${a.groupId}?tab=auction`}
+                            className="h-8 px-3 rounded-xl border border-[#ECEEF2] bg-white text-[#181A20] text-xs font-bold inline-flex items-center shrink-0 hover:border-[#FFD9C4]"
+                          >
+                            Manage
+                          </Link>
+                        </div>
+                      </div>
+
+                      {uniqueBids.length > 0 && (
+                        <div className="space-y-1.5 pt-2 border-t border-slate-200/60">
+                          {uniqueBids.map((b) => {
+                            const uid = b.user?.id || '';
+                            const mName = b.user?.name || 'Member';
+                            const busy = acceptingBidKey === `${a.id}:${uid}`;
+                            return (
+                              <div key={b.id} className="flex items-center justify-between gap-2 bg-white rounded-xl px-3 py-2 border border-[#ECEEF2]">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-extrabold text-[#181A20] truncate">{mName}</p>
+                                  {b.user?.phone && (
+                                    <p className="text-[10px] font-semibold text-[#686B78]">{b.user.phone}</p>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={!uid || acceptingBidKey !== null}
+                                  onClick={() => handleAcceptRequest(a, uid, mName)}
+                                  className="h-8 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                                >
+                                  {busy ? <Loader2 size={12} className="animate-spin" /> : <><UserCheck size={12} /> Accept Winner</>}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                    <Link
-                      href={`/admin/groups/${a.groupId}`}
-                      className="h-8 px-3 rounded-xl bg-[#FF5200] text-white text-xs font-extrabold inline-flex items-center shrink-0"
-                    >
-                      Select Winner
-                    </Link>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

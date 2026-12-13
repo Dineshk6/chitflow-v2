@@ -103,8 +103,8 @@ export async function GET(req: Request) {
               id: openRaw.id,
               month: openRaw.month,
               prizeValue: openRaw.prizeValue,
-              winningBid: openRaw.winningBid || 0,
               bidsCount: openRaw._count?.bids || 0,
+              myRequestSent: (openRaw.bids?.length ?? 0) > 0,
               myBid: openRaw.bids?.[0]?.amount ?? null,
             }
           : null;
@@ -128,6 +128,10 @@ export async function GET(req: Request) {
             month: a.month,
             name: winnerName.get(a.winnerId) || 'Member',
             mine: myWins.includes(a.month),
+            prizeValue: Number(a.prizeValue) || 0,
+            payoutStatus: a.payoutStatus || 'PENDING',
+            payoutMode: a.payoutMode || null,
+            payoutDate: a.payoutDate || null,
           }))
           .sort((a: { month: number }, b: { month: number }) => a.month - b.month);
 

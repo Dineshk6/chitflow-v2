@@ -74,10 +74,8 @@ export default function MemberDashboard() {
   const [utrNote, setUtrNote] = useState('');
   const [isSubmittingUtr, setIsSubmittingUtr] = useState(false);
 
-  // Live Auction Bid state
-  const [bidModal, setBidModal] = useState<{ gd: any; auction: any } | null>(null);
-  const [bidAmount, setBidAmount] = useState('');
-  const [isSubmittingBid, setIsSubmittingBid] = useState(false);
+  // Live Auction Lift Request state
+  const [requestingAuctionId, setRequestingAuctionId] = useState<string | null>(null);
 
   const fetchNotifications = async (memberId: string) => {
     try {
@@ -194,30 +192,36 @@ export default function MemberDashboard() {
     }
   };
 
-  const handleSubmitBid = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!bidModal || !session?.memberId) return;
-    setIsSubmittingBid(true);
+  const handleNotifyAuctionLift = async (gd: any) => {
+    if (!gd?.openAuction?.id || !session?.memberId) return;
+    setRequestingAuctionId(gd.openAuction.id);
     try {
       const res = await fetch('/api/member/bids', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           memberId: session.memberId,
-          auctionId: bidModal.auction.id,
-          amount: Number(bidAmount) || 0,
+          auctionId: gd.openAuction.id,
+          membershipId: gd.membershipId,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed');
-      toast.success(data.message || 'Request sent!');
-      setBidModal(null);
-      setBidAmount('');
-      fetchDashboard(session.memberId);
+      toast.success(data.message || 'Notified your agent!');
+      setGroupData((prev) =>
+        prev.map((item) =>
+          item.membershipId === gd.membershipId && item.openAuction?.id === gd.openAuction.id
+            ? {
+                ...item,
+                openAuction: { ...item.openAuction, myRequestSent: true, myBid: 0 },
+              }
+            : item
+        )
+      );
     } catch (err: any) {
-      toast.error(err.message || 'Failed to place bid');
+      toast.error(err.message || 'Failed to notify agent');
     } finally {
-      setIsSubmittingBid(false);
+      setRequestingAuctionId(null);
     }
   };
 
@@ -518,6 +522,75 @@ export default function MemberDashboard() {
                           </div>
                         </div>
 
+                        {/* Open Auction Banner (always visible so member never misses it) */}
+                        {gd.openAuction && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-3 rounded-2xl bg-[#FFF3EC] border border-[#FFD9C4] p-3 flex items-center justify-between gap-2.5"
+                          >
+                            <div className="min-w-0">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase text-[#FF5200]">
+                                <Gavel size={11} /> Month {gd.openAuction.month} Auction Open
+                              </span>
+                              <p className="text-xs font-extrabold text-[#181A20] mt-0.5 truncate">
+                                {gd.openAuction.prizeValue > 0
+                                  ? `Lift Amount: ${formatCurrency(gd.openAuction.prizeValue)}`
+                                  : 'Open for lift requests'}
+                              </p>
+                            </div>
+                            {Array.isArray(gd.myWins) && gd.myWins.length > 0 ? (
+                              <span className="h-8 px-3 rounded-xl bg-amber-100 text-amber-800 text-[11px] font-extrabold inline-flex items-center shrink-0">
+                                Already Lifted
+                              </span>
+                            ) : gd.openAuction.myRequestSent || gd.openAuction.myBid !== null ? (
+                              <span className="h-8 px-3 rounded-xl bg-emerald-100 text-emerald-800 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0">
+                                <CheckCircle2 size={12} /> Notified Agent
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={requestingAuctionId === gd.openAuction.id}
+                                onClick={() => handleNotifyAuctionLift(gd)}
+                                className="h-8 px-3.5 rounded-xl bg-[#FF5200] hover:bg-[#E64A00] disabled:opacity-60 text-white text-xs font-extrabold shrink-0 cursor-pointer inline-flex items-center gap-1.5"
+                              >
+                                {requestingAuctionId === gd.openAuction.id ? (
+                                  <Loader2 size={12} className="animate-spin" />
+                                ) : (
+                                  'Notify Agent'
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {/* My Won Lift Payout Strip */}
+                        {Array.isArray(gd.lifts) &&
+                          gd.lifts
+                            .filter((lift: { mine?: boolean; prizeValue?: number }) => lift.mine && (lift.prizeValue ?? 0) > 0)
+                            .map((lift: { month: number; prizeValue: number; payoutStatus?: string; payoutMode?: string | null }) => (
+                              <div
+                                key={`my-win-${lift.month}`}
+                                className="mt-2.5 rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 flex items-center justify-between gap-2"
+                              >
+                                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
+                                  <Trophy size={13} className="text-amber-600 shrink-0" />
+                                  Won Month {lift.month} · {formatCurrency(lift.prizeValue)}
+                                </span>
+                                <span
+                                  className={cn(
+                                    'px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0',
+                                    lift.payoutStatus === 'DISBURSED'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-white text-amber-800 border border-amber-200'
+                                  )}
+                                >
+                                  {lift.payoutStatus === 'DISBURSED'
+                                    ? `Paid${lift.payoutMode ? ` (${lift.payoutMode})` : ''}`
+                                    : 'Payout Pending'}
+                                </span>
+                              </div>
+                            ))}
+
                         {/* Clean Quick Action Row */}
                         <div className="mt-3 flex items-center gap-2">
                           {due && (
@@ -585,38 +658,6 @@ export default function MemberDashboard() {
                             transition={{ duration: 0.2 }}
                             className="border-t border-[#ECEEF2]"
                           >
-                            {/* Live Auction Request Banner */}
-                            {gd.openAuction && (
-                              <div className="mx-4 mt-3 rounded-2xl bg-[#FFF3EC] border border-[#FFD9C4] p-3 flex items-center justify-between gap-2.5">
-                                <div className="min-w-0">
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase text-[#FF5200]">
-                                    <Gavel size={11} /> Live Month {gd.openAuction.month} Auction
-                                  </span>
-                                  <p className="text-xs font-extrabold text-[#181A20] mt-0.5 truncate">
-                                    Prize {formatCurrency(gd.openAuction.prizeValue)}
-                                    {gd.openAuction.winningBid > 0
-                                      ? ` · Top Bid ${formatCurrency(gd.openAuction.winningBid)}`
-                                      : ''}
-                                  </p>
-                                  {gd.openAuction.myBid !== null && (
-                                    <p className="text-[11px] font-bold text-emerald-700 mt-0.5">
-                                      Your request sent ({gd.openAuction.myBid > 0 ? formatCurrency(gd.openAuction.myBid) : 'Lift requested'})
-                                    </p>
-                                  )}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setBidAmount(gd.openAuction.myBid ? String(gd.openAuction.myBid) : '');
-                                    setBidModal({ gd, auction: gd.openAuction });
-                                  }}
-                                  className="h-8 px-3 rounded-xl bg-[#FF5200] hover:bg-[#E64A00] text-white text-xs font-extrabold shrink-0 cursor-pointer"
-                                >
-                                  {gd.openAuction.myBid !== null ? 'Update Bid' : 'Place Bid'}
-                                </button>
-                              </div>
-                            )}
-
                             {/* Partial Payment Carried Notice */}
                             {due && due.paidSoFar > 0 && (
                               <div className="mx-4 mt-3 rounded-2xl bg-[#FFF8F4] border border-[#FFD9C4] px-3.5 py-2.5">
@@ -640,7 +681,7 @@ export default function MemberDashboard() {
 
                             {Array.isArray(gd.lifts) && gd.lifts.length > 0 && (
                               <div className="px-4 pt-3 flex gap-1.5 overflow-x-auto scrollbar-hide">
-                                {gd.lifts.map((lift: { month: number; name: string; mine?: boolean }) => (
+                                {gd.lifts.map((lift: { month: number; name: string; mine?: boolean; prizeValue?: number }) => (
                                   <span
                                     key={lift.month}
                                     className={cn(
@@ -651,6 +692,7 @@ export default function MemberDashboard() {
                                     )}
                                   >
                                     M{lift.month} · {lift.mine ? 'You 🏆' : lift.name}
+                                    {lift.prizeValue ? ` (${formatCurrency(lift.prizeValue)})` : ''}
                                   </span>
                                 ))}
                               </div>
@@ -1028,55 +1070,6 @@ export default function MemberDashboard() {
                 className="w-full h-11 rounded-2xl bg-[#181A20] hover:bg-black disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isSubmittingUtr ? <Loader2 size={15} className="animate-spin" /> : 'Submit Payment Proof for Verification'}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Auction Bid / Lift Request Modal */}
-      {bidModal && (
-        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4 sm:items-center">
-          <div className="w-full max-w-sm rounded-t-[28px] sm:rounded-[28px] bg-white p-5 sm:p-6 shadow-2xl border border-[#ECEEF2] space-y-4">
-            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto sm:hidden" />
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="text-base font-extrabold text-[#181A20]">
-                  Month {bidModal.auction.month} Chit Request
-                </h2>
-                <p className="text-xs text-[#686B78] mt-0.5">
-                  {bidModal.gd.group.name} · Prize {formatCurrency(bidModal.auction.prizeValue)}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setBidModal(null)}
-                className="w-8 h-8 rounded-full bg-[#F4F5F7] text-[#686B78] flex items-center justify-center cursor-pointer"
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitBid} className="space-y-3">
-              <div>
-                <label className="text-xs font-bold text-[#181A20] block mb-1">
-                  Discount Bid Amount (₹) <span className="font-normal text-[#686B78]">(leave 0 for lift interest)</span>
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={bidAmount}
-                  onChange={(e) => setBidAmount(e.target.value)}
-                  placeholder="e.g. 5000 (or 0 to just request chit)"
-                  className="w-full h-11 px-3.5 rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] text-sm font-bold text-[#181A20] focus:bg-white focus:border-[#FF5200] outline-none tabular-nums"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={isSubmittingBid}
-                className="w-full h-11 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {isSubmittingBid ? <Loader2 size={15} className="animate-spin" /> : 'Submit to Agent'}
               </button>
             </form>
           </div>
