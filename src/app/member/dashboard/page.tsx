@@ -23,16 +23,21 @@ import {
   QrCode,
   Copy,
   Gavel,
+  FileText,
 } from 'lucide-react';
 import { formatCurrency, cn, formatTimeAgo } from '@/lib/utils';
 import { arrearsIntoMonth, baseInstallment } from '@/lib/arrears';
 import { downloadMemberPassbookPdf } from '@/lib/memberPassbookPdf';
+import { downloadPaymentReceiptPdf } from '@/lib/paymentReceiptPdf';
 import { toast } from 'sonner';
 import { clearAllAuthSessions } from '@/lib/auth-client';
-import { openWhatsApp } from '@/lib/whatsapp';
+import { buildPaymentReceiptWhatsAppMessage, openWhatsApp } from '@/lib/whatsapp';
 import { MemberDashboardSkeleton } from '@/components/ui/Skeleton';
 import { CustomSelect } from '@/components/ui/CustomSelect';
 import { ChitFlowMark } from '@/components/brand/ChitFlowLogo';
+import InstallAppButton from '@/components/pwa/InstallAppButton';
+import ShareAppButton from '@/components/pwa/ShareAppButton';
+import UpiQrCode from '@/components/member/UpiQrCode';
 
 function getPaidCount(gd: { paidCount?: number; payments?: { status: string; month: number }[] }) {
   if (typeof gd.paidCount === 'number') return gd.paidCount;
@@ -320,27 +325,31 @@ export default function MemberDashboard() {
     <div className="min-h-screen bg-[#F4F5F7] text-[#181A20] antialiased pb-[calc(5rem+env(safe-area-inset-bottom))]">
       {/* Compact Pure White Top Bar */}
       <header className="sticky top-0 z-40 bg-white border-b border-[#ECEEF2] safe-top">
-        <div className="max-w-xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="max-w-xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <ChitFlowMark size={30} />
             <div className="min-w-0">
               <p className="font-extrabold text-sm text-[#181A20] truncate leading-none">
                 Hi, {firstName}
               </p>
-              <p className="text-[11px] font-semibold text-[#686B78] mt-0.5 leading-none">
+              <p className="text-[11px] font-semibold text-[#686B78] mt-0.5 leading-none truncate">
                 {session?.phone}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setConfirmLogout(true)}
-            aria-label="Logout"
-            className="w-9 h-9 rounded-full bg-[#F4F5F7] hover:bg-rose-50 hover:text-rose-600 text-[#686B78] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-          >
-            <LogOut size={16} />
-          </button>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <InstallAppButton label="App" className="whitespace-nowrap" />
+            <ShareAppButton compact />
+            <button
+              type="button"
+              onClick={() => setConfirmLogout(true)}
+              aria-label="Logout"
+              className="w-9 h-9 rounded-full bg-[#F4F5F7] hover:bg-rose-50 hover:text-rose-600 text-[#686B78] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <LogOut size={16} />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -771,28 +780,96 @@ export default function MemberDashboard() {
                                         </div>
                                       </div>
 
-                                      <span
-                                        className={cn(
-                                          'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shrink-0',
-                                          isWin
-                                            ? 'bg-amber-50 text-amber-800'
-                                            : isPaid
-                                              ? 'bg-emerald-50 text-emerald-700'
-                                              : isPartial
-                                                ? 'bg-[#FFF3EC] text-[#FF5200]'
-                                                : 'bg-[#F4F5F7] text-[#686B78]'
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        {(isPaid || isPartial) && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                const receiptId = payment?.id
+                                                  ? payment.id.slice(-6).toUpperCase()
+                                                  : `${gd.group.id.slice(-4).toUpperCase()}-M${month}`;
+                                                downloadPaymentReceiptPdf({
+                                                  receiptNo: receiptId,
+                                                  memberName: gd.ticketName || session?.name || 'Member',
+                                                  memberPhone: session?.phone || '',
+                                                  groupName: gd.group.name,
+                                                  month,
+                                                  totalMonths: gd.group.duration,
+                                                  amountDue: rowDue,
+                                                  amountPaid: paidCash || rowDue,
+                                                  isPaid,
+                                                  paymentMode: payment?.paymentMode || (payment?.utrNumber ? 'UPI' : 'CASH'),
+                                                  utrNumber: payment?.utrNumber,
+                                                  paidAt: payment?.paidAt || payment?.updatedAt,
+                                                  agentName: gd.agent?.name,
+                                                  agentPhone: gd.agent?.phone,
+                                                  agentUpiId: gd.agent?.upiId,
+                                                });
+                                                toast.success(`Month ${month} receipt PDF downloaded`);
+                                              }}
+                                              title="Download Receipt PDF"
+                                              className="h-7 px-2 rounded-full bg-[#F4F5F7] hover:bg-slate-200 text-[#181A20] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                            >
+                                              <FileText size={11} className="text-[#FF5200]" />
+                                              Receipt
+                                            </button>
+                                            {gd.agent?.phone && (
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  const receiptId = payment?.id
+                                                    ? payment.id.slice(-6).toUpperCase()
+                                                    : `${gd.group.id.slice(-4).toUpperCase()}-M${month}`;
+                                                  const text = buildPaymentReceiptWhatsAppMessage({
+                                                    receiptNo: receiptId,
+                                                    memberName: gd.ticketName || session?.name || 'Member',
+                                                    groupName: gd.group.name,
+                                                    month,
+                                                    totalMonths: gd.group.duration,
+                                                    amountPaid: paidCash || rowDue,
+                                                    totalDue: rowDue,
+                                                    isPaid,
+                                                    paymentMode: payment?.paymentMode || (payment?.utrNumber ? 'UPI' : 'CASH'),
+                                                    utrNumber: payment?.utrNumber,
+                                                    paidAt: payment?.paidAt || payment?.updatedAt,
+                                                    agentName: gd.agent?.name,
+                                                  });
+                                                  openWhatsApp(gd.agent.phone, text);
+                                                }}
+                                                title="Share Receipt on WhatsApp"
+                                                aria-label="Share Receipt on WhatsApp"
+                                                className="w-7 h-7 rounded-full bg-[#25D366]/15 hover:bg-[#25D366]/25 text-[#128C7E] inline-flex items-center justify-center cursor-pointer"
+                                              >
+                                                <MessageCircle size={12} />
+                                              </button>
+                                            )}
+                                          </>
                                         )}
-                                      >
-                                        {isWin ? (
-                                          <><Trophy size={10} /> Won</>
-                                        ) : isPaid ? (
-                                          <><CheckCircle2 size={10} /> Paid</>
-                                        ) : isPartial ? (
-                                          <><Clock size={10} /> Partial</>
-                                        ) : (
-                                          <><Clock size={10} /> Due</>
-                                        )}
-                                      </span>
+
+                                        <span
+                                          className={cn(
+                                            'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shrink-0',
+                                            isWin
+                                              ? 'bg-amber-50 text-amber-800'
+                                              : isPaid
+                                                ? 'bg-emerald-50 text-emerald-700'
+                                                : isPartial
+                                                  ? 'bg-[#FFF3EC] text-[#FF5200]'
+                                                  : 'bg-[#F4F5F7] text-[#686B78]'
+                                          )}
+                                        >
+                                          {isWin ? (
+                                            <><Trophy size={10} /> Won</>
+                                          ) : isPaid ? (
+                                            <><CheckCircle2 size={10} /> Paid</>
+                                          ) : isPartial ? (
+                                            <><Clock size={10} /> Partial</>
+                                          ) : (
+                                            <><Clock size={10} /> Due</>
+                                          )}
+                                        </span>
+                                      </div>
                                     </div>
                                   );
                                 })}
@@ -990,91 +1067,123 @@ export default function MemberDashboard() {
       </nav>
 
       {/* UPI Pay & Submit UTR Bottom Sheet */}
-      {upiModal && (
-        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4 sm:items-center">
-          <div className="w-full max-w-sm rounded-t-[28px] sm:rounded-[28px] bg-white p-5 sm:p-6 shadow-2xl border border-[#ECEEF2] space-y-4">
-            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto sm:hidden" />
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="text-base font-extrabold text-[#181A20]">Pay Month {upiModal.month} Installment</h2>
-                <p className="text-xs text-[#686B78] mt-0.5">
-                  {upiModal.gd.group.name} · Due {formatCurrency(upiModal.amount)}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUpiModal(null)}
-                className="w-8 h-8 rounded-full bg-[#F4F5F7] text-[#686B78] flex items-center justify-center cursor-pointer"
-              >
-                <X size={15} />
-              </button>
-            </div>
+      {upiModal && (() => {
+        const upiId = upiModal.gd.agent?.upiId || '';
+        const upiParams = upiId
+          ? `pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiModal.gd.agent?.name || 'ChitFlow')}&am=${upiModal.amount}&tn=${encodeURIComponent(`${upiModal.gd.group.name} M${upiModal.month}`)}&cu=INR`
+          : '';
+        const upiUri = upiParams ? `upi://pay?${upiParams}` : '';
+        const upiApps = upiParams
+          ? [
+              { label: 'GPay', href: `tez://upi/pay?${upiParams}` },
+              { label: 'PhonePe', href: `phonepe://pay?${upiParams}` },
+              { label: 'Paytm', href: `paytmmp://pay?${upiParams}` },
+              { label: 'All UPI', href: `upi://pay?${upiParams}` },
+            ]
+          : [];
 
-            {upiModal.gd.agent?.upiId ? (
-              <div className="rounded-2xl bg-[#FFF8F4] border border-[#FFD9C4] p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[10px] font-extrabold uppercase text-[#FF5200]">Agent UPI ID</p>
-                    <p className="text-sm font-extrabold text-[#181A20] font-mono">{upiModal.gd.agent.upiId}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(upiModal.gd.agent.upiId);
-                      toast.success('UPI ID copied');
-                    }}
-                    className="h-8 px-2.5 rounded-xl bg-white border border-[#FFD9C4] text-[#FF5200] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Copy size={12} /> Copy
-                  </button>
+        return (
+          <div className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/45 backdrop-blur-[2px] p-0 sm:p-4 sm:items-center">
+            <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-white p-5 sm:p-6 shadow-2xl border border-[#ECEEF2] space-y-4">
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto sm:hidden" />
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-extrabold text-[#181A20]">Pay Month {upiModal.month} Installment</h2>
+                  <p className="text-xs text-[#686B78] mt-0.5">
+                    {upiModal.gd.group.name} · Due {formatCurrency(upiModal.amount)}
+                  </p>
                 </div>
-
-                <a
-                  href={`upi://pay?pa=${encodeURIComponent(upiModal.gd.agent.upiId)}&pn=${encodeURIComponent(upiModal.gd.agent.name || 'ChitFlow')}&am=${upiModal.amount}&tn=${encodeURIComponent(`${upiModal.gd.group.name} M${upiModal.month}`)}&cu=INR`}
-                  className="w-full h-11 rounded-xl bg-[#FF5200] hover:bg-[#E64A00] text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+                <button
+                  type="button"
+                  onClick={() => setUpiModal(null)}
+                  className="w-8 h-8 rounded-full bg-[#F4F5F7] text-[#686B78] flex items-center justify-center cursor-pointer shrink-0"
                 >
-                  <QrCode size={15} />
-                  Open UPI App &amp; Pay {formatCurrency(upiModal.amount)}
-                </a>
+                  <X size={15} />
+                </button>
               </div>
-            ) : (
-              <div className="rounded-2xl bg-[#F8F9FB] border border-[#ECEEF2] p-3 text-xs text-[#686B78]">
-                Pay via Cash or UPI to <span className="font-bold text-[#181A20]">{upiModal.gd.agent?.name || 'your agent'}</span>{upiModal.gd.agent?.phone ? ` (${upiModal.gd.agent.phone})` : ''} and submit your reference ID below.
-              </div>
-            )}
 
-            <form onSubmit={handleSubmitUtr} className="space-y-3 pt-1 border-t border-slate-100">
-              <div>
-                <label className="text-xs font-bold text-[#181A20] block mb-1">
-                  Already paid? Enter UTR / Transaction ID *
-                </label>
-                <input
-                  required
-                  value={utrInput}
-                  onChange={(e) => setUtrInput(e.target.value)}
-                  placeholder="e.g. 432198765432"
-                  className="w-full h-11 px-3.5 rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] text-sm font-semibold text-[#181A20] focus:bg-white focus:border-[#FF5200] outline-none"
-                />
-              </div>
-              <div>
-                <input
-                  value={utrNote}
-                  onChange={(e) => setUtrNote(e.target.value)}
-                  placeholder="Optional note (e.g. Paid via GPay)"
-                  className="w-full h-10 px-3.5 rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] text-xs font-semibold text-[#181A20] focus:bg-white focus:border-[#FF5200] outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={isSubmittingUtr || !utrInput.trim()}
-                className="w-full h-11 rounded-2xl bg-[#181A20] hover:bg-black disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {isSubmittingUtr ? <Loader2 size={15} className="animate-spin" /> : 'Submit Payment Proof for Verification'}
-              </button>
-            </form>
+              {upiId ? (
+                <div className="rounded-2xl bg-[#FFF8F4] border border-[#FFD9C4] p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-extrabold uppercase text-[#FF5200]">Agent UPI ID</p>
+                      <p className="text-sm font-extrabold text-[#181A20] font-mono truncate">{upiId}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(upiId);
+                        toast.success('UPI ID copied');
+                      }}
+                      className="h-8 px-2.5 rounded-xl bg-white border border-[#FFD9C4] text-[#FF5200] text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Copy size={12} /> Copy
+                    </button>
+                  </div>
+
+                  <UpiQrCode
+                    upiUri={upiUri}
+                    upiId={upiId}
+                    amount={upiModal.amount}
+                    label={`${upiModal.gd.group.name} Month ${upiModal.month}`}
+                  />
+
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#686B78] text-center">
+                      Choose UPI App ({formatCurrency(upiModal.amount)})
+                    </p>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {upiApps.map((app) => (
+                        <a
+                          key={app.label}
+                          href={app.href}
+                          className="h-9 rounded-xl bg-white border border-[#FFD9C4] hover:border-[#FF5200] hover:bg-[#FF5200] hover:text-white text-[#181A20] text-[11px] font-extrabold flex items-center justify-center transition-colors"
+                        >
+                          {app.label}
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-[#F8F9FB] border border-[#ECEEF2] p-3 text-xs text-[#686B78]">
+                  Pay via Cash or UPI to <span className="font-bold text-[#181A20]">{upiModal.gd.agent?.name || 'your agent'}</span>{upiModal.gd.agent?.phone ? ` (${upiModal.gd.agent.phone})` : ''} and submit your reference ID below.
+                </div>
+              )}
+
+              <form onSubmit={handleSubmitUtr} className="space-y-3 pt-1 border-t border-slate-100">
+                <div>
+                  <label className="text-xs font-bold text-[#181A20] block mb-1">
+                    Already paid? Enter UTR / Transaction ID *
+                  </label>
+                  <input
+                    required
+                    value={utrInput}
+                    onChange={(e) => setUtrInput(e.target.value)}
+                    placeholder="e.g. 432198765432"
+                    className="w-full h-11 px-3.5 rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] text-sm font-semibold text-[#181A20] focus:bg-white focus:border-[#FF5200] outline-none"
+                  />
+                </div>
+                <div>
+                  <input
+                    value={utrNote}
+                    onChange={(e) => setUtrNote(e.target.value)}
+                    placeholder="Optional note (e.g. Paid via GPay)"
+                    className="w-full h-10 px-3.5 rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] text-xs font-semibold text-[#181A20] focus:bg-white focus:border-[#FF5200] outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isSubmittingUtr || !utrInput.trim()}
+                  className="w-full h-11 rounded-2xl bg-[#181A20] hover:bg-black disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {isSubmittingUtr ? <Loader2 size={15} className="animate-spin" /> : 'Submit Payment Proof for Verification'}
+                </button>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Logout Bottom Sheet */}
       {confirmLogout && (

@@ -12,25 +12,29 @@ import {
   Users,
 } from 'lucide-react';
 import { ChitFlowLogo } from '@/components/brand/ChitFlowLogo';
+import InstallAppButton from '@/components/pwa/InstallAppButton';
+import ShareAppButton from '@/components/pwa/ShareAppButton';
 
 export default function LandingPage() {
   return (
     <main className="min-h-dvh bg-[#F4F5F7] text-[#181A20] flex flex-col">
       {/* Clean Pure White Top Bar */}
       <header className="sticky top-0 z-30 bg-white border-b border-[#ECEEF2]">
-        <div className="mx-auto max-w-5xl px-4 h-16 flex items-center justify-between gap-3">
-          <ChitFlowLogo size={36} subtitle="Chit Fund Ledger" />
+        <div className="mx-auto max-w-5xl px-3 sm:px-4 h-16 flex items-center justify-between gap-2 sm:gap-3">
+          <ChitFlowLogo size={34} subtitle="Chit Fund Ledger" className="min-w-0" />
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <ShareAppButton className="hidden sm:inline-flex" />
+            <InstallAppButton className="hidden sm:inline-flex" />
             <Link
               href="/auth/member/login"
-              className="min-h-10 px-4 py-2 rounded-full bg-[#F4F5F7] text-[#181A20] text-xs font-bold inline-flex items-center justify-center hover:bg-[#EAECEF] transition-colors"
+              className="min-h-10 px-3 sm:px-4 py-2 rounded-full bg-[#F4F5F7] text-[#181A20] text-xs font-bold inline-flex items-center justify-center whitespace-nowrap shrink-0 hover:bg-[#EAECEF] transition-colors"
             >
               Member
             </Link>
             <Link
               href="/auth/admin/login"
-              className="min-h-10 px-4 py-2 rounded-full bg-[#FF5200] text-white text-xs font-bold inline-flex items-center justify-center shadow-xs shadow-[#FF5200]/20 hover:bg-[#E64A00] transition-colors"
+              className="min-h-10 px-3 sm:px-4 py-2 rounded-full bg-[#FF5200] text-white text-xs font-bold inline-flex items-center justify-center whitespace-nowrap shrink-0 shadow-xs shadow-[#FF5200]/20 hover:bg-[#E64A00] transition-colors"
             >
               Agent Login
             </Link>
@@ -53,7 +57,7 @@ export default function LandingPage() {
             Members check their passbook with just a mobile number. Agents manage collections, arrears, winners, and WhatsApp reminders effortlessly.
           </p>
 
-          <div className="mt-5 flex flex-wrap gap-2">
+          <div className="mt-5 flex flex-wrap items-center gap-2">
             {[
               { icon: CheckCircle2, label: 'Live Due Status' },
               { icon: MessageCircle, label: 'WhatsApp Alerts' },
@@ -67,6 +71,11 @@ export default function LandingPage() {
                 {item.label}
               </span>
             ))}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2.5 sm:hidden">
+            <InstallAppButton label="Download App" />
+            <ShareAppButton label="Share App" />
           </div>
         </section>
 
@@ -150,6 +159,10 @@ export default function LandingPage() {
           <div className="flex items-center gap-2">
             <Users size={15} className="text-[#FF5200]" />
             <span>Built for clear mobile &amp; desktop access</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <InstallAppButton className="sm:hidden" />
+            <ShareAppButton className="sm:hidden" />
           </div>
         </section>
       </div>

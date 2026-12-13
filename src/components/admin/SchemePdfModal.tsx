@@ -100,14 +100,14 @@ export default function SchemePdfModal({ group, agent, onClose }: SchemePdfModal
               <button
                 type="button"
                 onClick={onClose}
-                className="h-11 px-4 rounded-2xl border border-[#E2E5EC] font-bold text-[#686B78] hover:bg-[#F4F5F7] text-xs cursor-pointer"
+                className="w-full sm:w-auto min-h-11 px-5 py-3 rounded-2xl border border-[#E2E5EC] font-bold text-[#686B78] hover:bg-[#F4F5F7] text-xs cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={download}
-                className="h-11 flex-1 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-extrabold flex items-center justify-center gap-2 text-xs shadow-sm shadow-[#FF5200]/20 cursor-pointer"
+                className="w-full sm:flex-1 min-h-11 px-5 py-3 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-extrabold flex items-center justify-center gap-2 text-xs shadow-sm shadow-[#FF5200]/20 cursor-pointer"
               >
                 <Download size={16} />
                 Download PDF

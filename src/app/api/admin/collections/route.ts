@@ -33,6 +33,7 @@ export async function GET() {
             monthlyContribution: true,
             liftedContribution: true,
             duration: true,
+            admin: { select: { name: true, phone: true, mobile: true, upiId: true } },
           }
         }
       },

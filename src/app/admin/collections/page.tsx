@@ -15,10 +15,16 @@ import {
   Phone,
   MessageCircle,
   ShieldCheck,
+  FileText,
 } from 'lucide-react';
 import PageWrapper from '@/components/layout/PageWrapper';
 import { toast } from 'sonner';
-import { buildPaymentStatusWhatsAppMessage, openWhatsApp } from '@/lib/whatsapp';
+import {
+  buildPaymentReceiptWhatsAppMessage,
+  buildPaymentStatusWhatsAppMessage,
+  openWhatsApp,
+} from '@/lib/whatsapp';
+import { downloadPaymentReceiptPdf } from '@/lib/paymentReceiptPdf';
 import { ChitFilterTabs, type ChitTabGroup } from '@/components/admin/ChitFilterTabs';
 
 function getPaidCash(p: any): number {
@@ -35,6 +41,7 @@ export default function CollectionsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'UTR' | 'COLLECTED' | 'PENDING'>('ALL');
+  const [dateFilter, setDateFilter] = useState<'ALL' | 'TODAY' | 'WEEK' | 'MONTH'>('ALL');
   const [groupFilter, setGroupFilter] = useState<string>('');
   const [selectedMonth, setSelectedMonth] = useState<number | 'ALL'>(1);
   const [selectedModes, setSelectedModes] = useState<Record<string, 'CASH' | 'UPI' | 'BANK'>>({});
@@ -96,13 +103,31 @@ export default function CollectionsPage() {
     [groupPayments]
   );
 
-  const scopedPayments = useMemo(
-    () =>
+  const scopedPayments = useMemo(() => {
+    const byMonth =
       selectedMonth === 'ALL'
         ? groupPayments
-        : groupPayments.filter((p) => Number(p.month) === selectedMonth),
-    [groupPayments, selectedMonth]
-  );
+        : groupPayments.filter((p) => Number(p.month) === selectedMonth);
+
+    if (dateFilter === 'ALL') return byMonth;
+
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfWeek = startOfToday - 6 * 24 * 60 * 60 * 1000;
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+    return byMonth.filter((p) => {
+      const paid = getPaidCash(p);
+      if (paid <= 0 && p.status !== 'PAID') return false;
+      const rawDate = p.paidAt || p.updatedAt;
+      if (!rawDate) return false;
+      const ts = new Date(rawDate).getTime();
+      if (Number.isNaN(ts)) return false;
+      if (dateFilter === 'TODAY') return ts >= startOfToday;
+      if (dateFilter === 'WEEK') return ts >= startOfWeek;
+      return ts >= startOfMonth;
+    });
+  }, [groupPayments, selectedMonth, dateFilter]);
 
   const pendingUtrCount = useMemo(
     () => scopedPayments.filter((p) => p.utrNumber && p.status !== 'PAID').length,
@@ -204,6 +229,30 @@ export default function CollectionsPage() {
     }
   };
 
+  const handleDownloadReceipt = (payment: any) => {
+    const paidCash = getPaidCash(payment);
+    const totalDue = Number(payment.amount) || 0;
+    const isPaid = payment.status === 'PAID';
+    downloadPaymentReceiptPdf({
+      receiptNo: payment.id.slice(-6).toUpperCase(),
+      memberName: payment.membership?.customName || payment.user?.name || 'Member',
+      memberPhone: payment.user?.phone || payment.user?.mobile || '',
+      groupName: payment.group?.name || 'Chit Group',
+      month: payment.month,
+      totalMonths: payment.group?.duration,
+      amountDue: totalDue,
+      amountPaid: paidCash || totalDue,
+      isPaid,
+      paymentMode: payment.paymentMode || (payment.utrNumber ? 'UPI' : 'CASH'),
+      utrNumber: payment.utrNumber,
+      paidAt: payment.paidAt || payment.updatedAt,
+      agentName: payment.group?.admin?.name,
+      agentPhone: payment.group?.admin?.phone || payment.group?.admin?.mobile,
+      agentUpiId: payment.group?.admin?.upiId,
+    });
+    toast.success(`Month ${payment.month} receipt PDF downloaded`);
+  };
+
   const handleWhatsApp = (payment: any) => {
     const phone = payment.user?.phone || payment.user?.mobile;
     if (!phone) {
@@ -213,19 +262,40 @@ export default function CollectionsPage() {
     const baseDue = Number(payment.group?.monthlyContribution) || Number(payment.amount) || 0;
     const totalDue = Number(payment.amount) || baseDue;
     const carriedIn = Math.max(0, totalDue - baseDue);
-    const text = buildPaymentStatusWhatsAppMessage({
-      memberName: payment.membership?.customName || payment.user?.name || 'Member',
-      groupName: payment.group?.name || 'Chit Group',
-      month: payment.month,
-      totalMonths: payment.group?.duration,
-      baseDue,
-      carriedIn,
-      totalDue,
-      paidAmount: payment.paidAmount,
-      isPaid: payment.status === 'PAID',
-      nextMonthBaseDue: baseDue,
-      dashboardUrl: `${window.location.origin}/auth/member/login`,
-    });
+    const paidCash = getPaidCash(payment);
+    const memberName = payment.membership?.customName || payment.user?.name || 'Member';
+    const groupName = payment.group?.name || 'Chit Group';
+
+    const text =
+      payment.status === 'PAID'
+        ? buildPaymentReceiptWhatsAppMessage({
+            receiptNo: payment.id.slice(-6).toUpperCase(),
+            memberName,
+            groupName,
+            month: payment.month,
+            totalMonths: payment.group?.duration,
+            amountPaid: paidCash || totalDue,
+            totalDue,
+            isPaid: true,
+            paymentMode: payment.paymentMode || (payment.utrNumber ? 'UPI' : 'CASH'),
+            utrNumber: payment.utrNumber,
+            paidAt: payment.paidAt || payment.updatedAt,
+            agentName: payment.group?.admin?.name,
+            dashboardUrl: `${window.location.origin}/auth/member/login`,
+          })
+        : buildPaymentStatusWhatsAppMessage({
+            memberName,
+            groupName,
+            month: payment.month,
+            totalMonths: payment.group?.duration,
+            baseDue,
+            carriedIn,
+            totalDue,
+            paidAmount: payment.paidAmount,
+            isPaid: false,
+            nextMonthBaseDue: baseDue,
+            dashboardUrl: `${window.location.origin}/auth/member/login`,
+          });
     openWhatsApp(phone, text);
   };
 
@@ -323,46 +393,75 @@ export default function CollectionsPage() {
           </div>
 
           {/* Search & Filter Pills */}
-          <div className="flex flex-col lg:flex-row gap-2.5">
-            <div className="relative flex-1">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#686B78]" size={16} />
-              <input
-                type="text"
-                placeholder="Search member, phone, UTR, or M1..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full h-11 pl-10 pr-9 rounded-2xl border border-[#ECEEF2] bg-white text-sm font-semibold text-[#181A20] placeholder:text-slate-400 focus:outline-none focus:border-[#FF5200] shadow-xs"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#F4F5F7] text-[#686B78] flex items-center justify-center"
-                >
-                  <X size={13} />
-                </button>
-              )}
+          <div className="space-y-2.5">
+            <div className="flex flex-col lg:flex-row gap-2.5">
+              <div className="relative w-full lg:flex-1">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#686B78]" size={16} />
+                <input
+                  type="text"
+                  placeholder="Search member, phone, UTR, or M1..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full h-11 pl-10 pr-9 rounded-2xl border border-[#ECEEF2] bg-white text-sm font-semibold text-[#181A20] placeholder:text-slate-400 focus:outline-none focus:border-[#FF5200] shadow-xs"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#F4F5F7] text-[#686B78] flex items-center justify-center"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+
+              <div className="inline-flex bg-white border border-[#ECEEF2] p-1 rounded-2xl shadow-xs overflow-x-auto scrollbar-hide">
+                {[
+                  { key: 'ALL', label: 'All' },
+                  { key: 'UTR', label: `Verify UTR (${pendingUtrCount})` },
+                  { key: 'COLLECTED', label: 'Paid / Partial' },
+                  { key: 'PENDING', label: 'Pending Due' },
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.key as any)}
+                    className={cn(
+                      'px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap',
+                      statusFilter === tab.key
+                        ? 'bg-[#FF5200] text-white'
+                        : 'text-[#686B78] hover:text-[#181A20]'
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="inline-flex bg-white border border-[#ECEEF2] p-1 rounded-2xl shadow-xs overflow-x-auto scrollbar-hide">
-              {[
-                { key: 'ALL', label: 'All' },
-                { key: 'UTR', label: `Verify UTR (${pendingUtrCount})` },
-                { key: 'COLLECTED', label: 'Paid / Partial' },
-                { key: 'PENDING', label: 'Pending Due' },
-              ].map((tab) => (
+            {/* Daily Cash / UPI Reconciliation Date Filter */}
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide">
+              <span className="text-[11px] font-extrabold text-[#686B78] mr-1 shrink-0">Collection Date:</span>
+              {(
+                [
+                  { key: 'ALL', label: 'All Dates' },
+                  { key: 'TODAY', label: 'Today' },
+                  { key: 'WEEK', label: 'Last 7 Days' },
+                  { key: 'MONTH', label: 'This Month' },
+                ] as const
+              ).map((d) => (
                 <button
-                  key={tab.key}
+                  key={d.key}
                   type="button"
-                  onClick={() => setStatusFilter(tab.key as any)}
+                  onClick={() => setDateFilter(d.key)}
                   className={cn(
-                    'px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap',
-                    statusFilter === tab.key
-                      ? 'bg-[#FF5200] text-white'
-                      : 'text-[#686B78] hover:text-[#181A20]'
+                    'h-8 px-3 rounded-full text-[11px] font-extrabold border transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+                    dateFilter === d.key
+                      ? 'bg-[#181A20] text-white border-[#181A20]'
+                      : 'bg-white text-[#686B78] border-[#ECEEF2] hover:text-[#181A20]'
                   )}
                 >
-                  {tab.label}
+                  {d.label}
                 </button>
               ))}
             </div>
@@ -530,11 +629,23 @@ export default function CollectionsPage() {
                             )}
                           </button>
 
+                          {(isPaid || isPartial) && (
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadReceipt(payment)}
+                              className="w-9 h-9 rounded-xl bg-[#F4F5F7] hover:bg-slate-200 text-[#181A20] flex items-center justify-center shrink-0 cursor-pointer"
+                              title="Download Receipt PDF"
+                              aria-label="Download Receipt PDF"
+                            >
+                              <FileText size={15} className="text-[#FF5200]" />
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => handleWhatsApp(payment)}
                             className="w-9 h-9 rounded-xl bg-[#25D366]/15 text-[#128C7E] hover:bg-[#25D366]/25 flex items-center justify-center shrink-0 cursor-pointer"
-                            title="Send WhatsApp"
+                            title={isPaid ? 'Share Receipt on WhatsApp' : 'Send WhatsApp'}
                           >
                             <MessageCircle size={15} />
                           </button>

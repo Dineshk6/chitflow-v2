@@ -24,9 +24,19 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "ChitFlow | Smart Chit Ledger & Passbook",
   description: "Clean, fast chit fund management and live passbook for agents and members.",
+  applicationName: "ChitFlow",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "ChitFlow",
+  },
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/icons/apple-touch-icon.png",
   },
 };
 

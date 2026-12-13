@@ -139,7 +139,6 @@ export function buildPaymentStatusWhatsAppMessage({
     ``,
     `*Member:* ${memberName}`,
     `*Month:* ${month}${totalMonths ? ` of ${totalMonths}` : ''}`,
-    `──────────────────`,
   ];
 
   if (carriedIn > 0) {
@@ -150,7 +149,7 @@ export function buildPaymentStatusWhatsAppMessage({
       const prevAmt = Number(prevShortfall.amount) || 0;
       const prevLeft = Math.max(0, prevAmt - prevPaid);
       lines.push(
-        `_(In Month ${prevShortfall.month}, paid only ₹${prevPaid.toLocaleString('en-IN')} out of ₹${prevAmt.toLocaleString('en-IN')}; remaining ₹${prevLeft.toLocaleString('en-IN')} added to Month ${month})_`
+        `(In Month ${prevShortfall.month}, paid only ₹${prevPaid.toLocaleString('en-IN')} out of ₹${prevAmt.toLocaleString('en-IN')}; remaining ₹${prevLeft.toLocaleString('en-IN')} added to Month ${month})`
       );
     }
   }
@@ -178,6 +177,72 @@ export function buildPaymentStatusWhatsAppMessage({
     lines.push(`*Balance Payable:* ₹${remaining.toLocaleString('en-IN')}`);
   }
 
+  if (dashboardUrl) {
+    lines.push(``, `Passbook: ${dashboardUrl}`);
+  }
+
+  return lines.join('\n');
+}
+
+type PaymentReceiptWhatsAppParams = {
+  receiptNo: string;
+  memberName: string;
+  groupName: string;
+  month: number;
+  totalMonths?: number;
+  amountPaid: number;
+  totalDue: number;
+  isPaid: boolean;
+  paymentMode?: string | null;
+  utrNumber?: string | null;
+  paidAt?: string | Date | null;
+  agentName?: string | null;
+  dashboardUrl?: string;
+};
+
+export function buildPaymentReceiptWhatsAppMessage({
+  receiptNo,
+  memberName,
+  groupName,
+  month,
+  totalMonths,
+  amountPaid,
+  totalDue,
+  isPaid,
+  paymentMode,
+  utrNumber,
+  paidAt,
+  agentName,
+  dashboardUrl,
+}: PaymentReceiptWhatsAppParams): string {
+  const paidDate = formatDate(paidAt) || formatDate(new Date());
+  const remaining = isPaid ? 0 : Math.max(0, totalDue - amountPaid);
+
+  const lines = [
+    `*${groupName} · Payment Receipt*`,
+    ``,
+    `*Receipt No:* ${receiptNo}`,
+    `*Member:* ${memberName}`,
+    `*Month:* ${month}${totalMonths ? ` of ${totalMonths}` : ''}`,
+    `*Amount Paid:* ₹${amountPaid.toLocaleString('en-IN')}`,
+    `*Status:* ${isPaid ? 'PAID ✅' : 'PARTIAL ⚠️'}`,
+  ];
+
+  if (remaining > 0) {
+    lines.push(`*Remaining Balance:* ₹${remaining.toLocaleString('en-IN')}`);
+  }
+  if (paymentMode) {
+    lines.push(`*Mode:* ${paymentMode}`);
+  }
+  if (utrNumber) {
+    lines.push(`*Ref / UTR:* ${utrNumber}`);
+  }
+  if (paidDate) {
+    lines.push(`*Date:* ${paidDate}`);
+  }
+  if (agentName) {
+    lines.push(`*Received by:* ${agentName}`);
+  }
   if (dashboardUrl) {
     lines.push(``, `Passbook: ${dashboardUrl}`);
   }

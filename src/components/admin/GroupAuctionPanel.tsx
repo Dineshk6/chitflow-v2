@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Dices,
   Gavel,
   IndianRupee,
   Loader2,
@@ -60,6 +61,7 @@ export default function GroupAuctionPanel({
   const [manualWinnerKey, setManualWinnerKey] = useState<string>('');
   const [payoutModes, setPayoutModes] = useState<Record<string, 'CASH' | 'UPI' | 'BANK'>>({});
   const [updatingPayoutId, setUpdatingPayoutId] = useState<string | null>(null);
+  const [fairDrawWinnerId, setFairDrawWinnerId] = useState<string | null>(null);
 
   const scheduleRows = useMemo(() => {
     if (!group) return [];
@@ -256,6 +258,7 @@ export default function GroupAuctionPanel({
       if (!res.ok) throw new Error(data.error || 'Failed to accept winner');
       toast.success(`${winnerLabel} won Month ${activeAuction.month} · Payout ₹${liftAmt.toLocaleString('en-IN')}`);
       setManualWinnerKey('');
+      setFairDrawWinnerId(null);
       await fetchGroupAuctions();
       await onUpdated();
     } catch (err: any) {
@@ -479,13 +482,35 @@ export default function GroupAuctionPanel({
             <>
               {/* Requests from members */}
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#181A20]">
-                    Members Wanting Chit ({uniqueRequests.length})
-                  </h4>
-                  <span className="text-[11px] font-semibold text-[#686B78]">
-                    Tap Accept to declare winner
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#181A20]">
+                      Members Wanting Chit ({uniqueRequests.length})
+                    </h4>
+                    <span className="text-[11px] font-semibold text-[#686B78]">
+                      Tap Accept to declare winner
+                    </span>
+                  </div>
+                  {uniqueRequests.length >= 2 && (
+                    <button
+                      type="button"
+                      disabled={acceptingId !== null}
+                      onClick={() => {
+                        const arr = new Uint32Array(1);
+                        window.crypto.getRandomValues(arr);
+                        const chosen = uniqueRequests[arr[0] % uniqueRequests.length];
+                        const uid = chosen?.user?.id || null;
+                        setFairDrawWinnerId(uid);
+                        if (chosen?.user?.name) {
+                          toast.success(`Fair Draw picked ${chosen.user.name} — tap Accept to confirm!`);
+                        }
+                      }}
+                      className="h-8 px-3 rounded-xl bg-[#FFF3EC] border border-[#FFD9C4] text-[#FF5200] hover:bg-[#FFE6D6] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Dices size={14} />
+                      Fair Draw
+                    </button>
+                  )}
                 </div>
 
                 {uniqueRequests.length === 0 ? (
@@ -502,13 +527,26 @@ export default function GroupAuctionPanel({
                       const name = req.user?.name || 'Member';
                       const liftNum = Number(liftInput) || activeAuction.prizeValue || 0;
                       const isAccepting = acceptingId === uid;
+                      const isFairPick = Boolean(uid && fairDrawWinnerId === uid);
                       return (
                         <div
                           key={req.id}
-                          className="p-3.5 rounded-2xl bg-[#F8F9FB] border border-[#ECEEF2] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          className={cn(
+                            'p-3.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors',
+                            isFairPick
+                              ? 'bg-[#FFF8F4] border-[#FF5200]'
+                              : 'bg-[#F8F9FB] border-[#ECEEF2]'
+                          )}
                         >
                           <div className="min-w-0">
-                            <p className="text-sm font-extrabold text-[#181A20] truncate">{name}</p>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="text-sm font-extrabold text-[#181A20] truncate">{name}</p>
+                              {isFairPick && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FF5200] text-white text-[10px] font-extrabold">
+                                  <Dices size={10} /> Fair Draw Pick
+                                </span>
+                              )}
+                            </div>
                             <div className="flex items-center gap-2 text-[11px] text-[#686B78] font-semibold mt-0.5">
                               {req.user?.phone && (
                                 <span className="inline-flex items-center gap-1">
@@ -556,7 +594,7 @@ export default function GroupAuctionPanel({
                     Or pick any eligible member directly
                   </label>
                   <div className="flex flex-col sm:flex-row gap-2">
-                    <div className="flex-1">
+                    <div className="w-full sm:flex-1">
                       <CustomSelect
                         value={manualWinnerKey}
                         onChange={setManualWinnerKey}
