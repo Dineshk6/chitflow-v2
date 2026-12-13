@@ -12,46 +12,63 @@ export async function POST(req: Request) {
     }
 
     const { groupId, month, prizeValue } = await req.json();
+    const targetMonth = Number(month);
 
-    if (!groupId || !month || !prizeValue) {
+    if (!groupId || !targetMonth || Number.isNaN(targetMonth) || !prizeValue) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
-    // Check if auction already exists for this month
-    const existing = await prisma.auction.findFirst({
-      where: { groupId, month }
-    });
-
-    if (existing) {
-      return NextResponse.json({ error: `Auction for month ${month} already exists` }, { status: 400 });
+    const group = await prisma.chitGroup.findUnique({ where: { id: groupId } });
+    if (!group || group.adminId !== session.user.id) {
+      return NextResponse.json({ error: "Group not found" }, { status: 404 });
     }
 
-    const auction = await prisma.auction.create({
-      data: {
-        groupId,
-        month: parseInt(month),
-        prizeValue: parseFloat(prizeValue),
-        status: "UPCOMING",
-      }
+    // Check if an active or already-won auction exists for this month
+    const existing = await prisma.auction.findFirst({
+      where: { groupId, month: targetMonth }
     });
 
-    // 3. Notify all members
-    const group = await prisma.chitGroup.findUnique({ where: { id: groupId } });
+    if (existing && (existing.winnerId || existing.status === "OPEN" || existing.status === "UPCOMING")) {
+      return NextResponse.json({ error: `Auction for month ${targetMonth} already exists` }, { status: 400 });
+    }
+
+    const auction = existing
+      ? await prisma.auction.update({
+          where: { id: existing.id },
+          data: {
+            prizeValue: parseFloat(prizeValue),
+            status: "UPCOMING",
+          }
+        })
+      : await prisma.auction.create({
+          data: {
+            groupId,
+            month: targetMonth,
+            prizeValue: parseFloat(prizeValue),
+            status: "UPCOMING",
+          }
+        });
+
+    // 3. Notify all active members once per user
     const members = await prisma.groupMember.findMany({
-      where: { groupId, status: "ACTIVE" }
+      where: { groupId, status: "ACTIVE" },
+      select: { userId: true }
     });
+    const uniqueMemberIds = Array.from(new Set(members.map((m) => m.userId)));
 
-    await (prisma as any).notification.createMany({
-      data: members.map(m => ({
-        userId: m.userId,
-        title: "Auction Scheduled",
-        message: `A new auction for Month ${month} has been scheduled for "${group?.name}".`,
-        type: "auction"
-      }))
-    });
+    if (uniqueMemberIds.length > 0) {
+      await prisma.notification.createMany({
+        data: uniqueMemberIds.map((userId) => ({
+          userId,
+          title: "Auction Scheduled",
+          message: `A new auction for Month ${targetMonth} has been scheduled for "${group.name}".`,
+          type: "auction"
+        }))
+      });
+    }
 
     return NextResponse.json({ message: "Auction scheduled successfully!", auction });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Schedule auction error:", error);
     return NextResponse.json({ error: "Failed to schedule auction" }, { status: 500 });
   }

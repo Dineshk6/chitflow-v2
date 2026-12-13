@@ -11,12 +11,15 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { name, phone } = await req.json();
+    const { name, phone, upiId } = await req.json();
 
     const updateData: any = { name };
     if (phone !== undefined) {
       updateData.phone = phone;
       updateData.mobile = phone;
+    }
+    if (upiId !== undefined) {
+      updateData.upiId = upiId ? String(upiId).trim() : null;
     }
 
     const updatedUser = await prisma.user.update({
@@ -29,7 +32,8 @@ export async function PATCH(req: Request) {
       user: {
         name: updatedUser.name,
         email: updatedUser.email,
-        phone: updatedUser.phone
+        phone: updatedUser.phone,
+        upiId: updatedUser.upiId
       } 
     });
   } catch (error) {

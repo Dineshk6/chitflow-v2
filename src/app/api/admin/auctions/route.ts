@@ -3,6 +3,51 @@ import { prisma } from "@/lib/prisma";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 
+export async function GET(req: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+
+    if (!session || session.user.role !== "ADMIN") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(req.url);
+    const includeOpen = searchParams.get("includeOpen") === "true";
+
+    const adminGroups = await prisma.chitGroup.findMany({
+      where: { adminId: session.user.id } as any,
+      select: { id: true }
+    });
+    const adminGroupIds = adminGroups.map((g: any) => g.id);
+
+    const auctions = await prisma.auction.findMany({
+      where: includeOpen
+        ? { groupId: { in: adminGroupIds } }
+        : {
+            groupId: { in: adminGroupIds },
+            winnerId: { not: null }
+          },
+      include: {
+        winner: { select: { id: true, name: true, phone: true } },
+        winnerMembership: { select: { customName: true } },
+        group: { select: { id: true, name: true, totalAmount: true } },
+        bids: {
+          include: {
+            user: { select: { id: true, name: true, phone: true } }
+          },
+          orderBy: { createdAt: 'desc' }
+        }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+
+    return NextResponse.json(auctions);
+  } catch (error) {
+    console.error("Auctions fetch error:", error);
+    return NextResponse.json({ error: "Failed to fetch winners" }, { status: 500 });
+  }
+}
+
 export async function PATCH(req: Request) {
   try {
     const session = await getServerSession(authOptions);
@@ -11,7 +56,29 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { auctionId, status, winnerId } = await req.json();
+    const { auctionId, status, winnerId, payoutStatus, payoutMode, payoutDate, payoutNote } = await req.json();
+
+    // Update payout disbursal tracking on an existing winner auction
+    if (payoutStatus !== undefined) {
+      const existing = await prisma.auction.findUnique({
+        where: { id: auctionId },
+        include: { group: { select: { adminId: true } } }
+      });
+      if (!existing || existing.group.adminId !== session.user.id) {
+        return NextResponse.json({ error: "Auction not found" }, { status: 404 });
+      }
+      const nextStatus = payoutStatus === "DISBURSED" ? "DISBURSED" : "PENDING";
+      const updated = await prisma.auction.update({
+        where: { id: auctionId },
+        data: {
+          payoutStatus: nextStatus,
+          payoutMode: nextStatus === "DISBURSED" ? (payoutMode || "BANK") : null,
+          payoutDate: nextStatus === "DISBURSED" ? (payoutDate ? new Date(payoutDate) : new Date()) : null,
+          payoutNote: payoutNote !== undefined ? (payoutNote ? String(payoutNote).trim() : null) : existing.payoutNote,
+        }
+      });
+      return NextResponse.json({ message: `Payout marked ${nextStatus.toLowerCase()}`, auction: updated });
+    }
 
     if (status === "CLOSED") {
       const auction = await prisma.auction.findUnique({
@@ -19,7 +86,9 @@ export async function PATCH(req: Request) {
         include: { group: { include: { members: true } } }
       });
 
-      if (!auction) return NextResponse.json({ error: "Auction not found" }, { status: 404 });
+      if (!auction || auction.group.adminId !== session.user.id) {
+        return NextResponse.json({ error: "Auction not found" }, { status: 404 });
+      }
 
       let winnerUser: any = null;
       let winningBidAmount = 0;
@@ -81,30 +150,42 @@ export async function PATCH(req: Request) {
         ? Number(monthEntry.liftedPay) || monthRegular
         : (auction.group.liftedContribution || amountToPayRegular);
 
-      const paymentOperations = auction.group.members.map(member => {
-        const hasWonBefore = previousWinnerIds.has(member.userId);
-        
-        let amount = monthRegular;
-        // Variation 1 / Manual: previous winners pay lifted amount.
-        // Variation 2: everyone pays fixed monthly contribution.
-        if (calcType === 'VARIATION_1' || calcType === 'MANUAL') {
-          if (hasWonBefore) {
-            amount = monthLifted;
-          }
-        } else {
-          amount = amountToPayRegular;
-        }
-
-        return prisma.payment.create({
-          data: {
-            userId: member.userId,
-            groupId: auction.groupId,
-            amount: amount,
-            month: auction.month,
-            status: "PENDING"
-          }
-        });
+      const existingMonthPayments = await prisma.payment.findMany({
+        where: { groupId: auction.groupId, month: auction.month },
+        select: { id: true, membershipId: true, userId: true }
       });
+
+      const paymentOperations = auction.group.members
+        .filter((member) => !existingMonthPayments.some(
+          (p) => p.membershipId === member.id || (!p.membershipId && p.userId === member.userId)
+        ))
+        .map(member => {
+          const hasWonBefore = previousWinnerIds.has(member.userId);
+          
+          let amount = monthRegular;
+          // Variation 1 / Manual: previous winners pay lifted amount.
+          // Variation 2: everyone pays fixed monthly contribution.
+          if (calcType === 'VARIATION_1' || calcType === 'MANUAL') {
+            if (hasWonBefore) {
+              amount = monthLifted;
+            }
+          } else {
+            amount = amountToPayRegular;
+          }
+
+          return prisma.payment.create({
+            data: {
+              userId: member.userId,
+              membershipId: member.id,
+              groupId: auction.groupId,
+              amount: amount,
+              month: auction.month,
+              status: "PENDING"
+            }
+          });
+        });
+
+      const winnerMembership = auction.group.members.find((m) => m.userId === winnerUser.id);
 
       await prisma.$transaction([
         // Update auction
@@ -113,6 +194,7 @@ export async function PATCH(req: Request) {
           data: {
             status: "CLOSED",
             winnerId: winnerUser.id,
+            winnerMembershipId: winnerMembership?.id || null,
             winningBid: winningBidAmount,
             dividend: 0,
           }
@@ -122,11 +204,19 @@ export async function PATCH(req: Request) {
           where: { id: auction.groupId },
           data: { currentMonth: { increment: 1 } }
         }),
-        // Create payments for all members
+        // Create payments for all members not yet billed for this month
         ...paymentOperations
       ]);
 
       return NextResponse.json({ message: "Auction closed and payments generated!", winner: winnerUser.name });
+    }
+
+    const existingAuction = await prisma.auction.findUnique({
+      where: { id: auctionId },
+      include: { group: { select: { adminId: true } } }
+    });
+    if (!existingAuction || existingAuction.group.adminId !== session.user.id) {
+      return NextResponse.json({ error: "Auction not found" }, { status: 404 });
     }
 
     // Otherwise just update status (e.g., to OPEN)

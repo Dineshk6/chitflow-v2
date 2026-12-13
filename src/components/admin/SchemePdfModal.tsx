@@ -51,7 +51,7 @@ export default function SchemePdfModal({ group, agent, onClose }: SchemePdfModal
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+            className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]"
           />
           <motion.div
             role="dialog"
@@ -60,52 +60,54 @@ export default function SchemePdfModal({ group, agent, onClose }: SchemePdfModal
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 24 }}
-            className="relative w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200"
+            className="relative w-full sm:max-w-sm bg-white rounded-t-[28px] sm:rounded-[28px] p-6 shadow-2xl border border-slate-200"
           >
+            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden" />
+
             <div className="flex items-start justify-between gap-3 mb-4">
               <div className="min-w-0">
-                <h3 id="scheme-pdf-title" className="text-lg font-black text-slate-900">
-                  Download scheme PDF
+                <h3 id="scheme-pdf-title" className="text-lg font-extrabold text-[#181A20]">
+                  Download Scheme PDF
                 </h3>
-                <p className="text-sm text-slate-500 mt-1 truncate">{group.name}</p>
+                <p className="text-sm text-[#686B78] mt-0.5 truncate font-semibold">{group.name}</p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 shrink-0"
+                className="w-9 h-9 rounded-full bg-[#F4F5F7] hover:bg-slate-200 text-[#686B78] flex items-center justify-center shrink-0 cursor-pointer"
               >
-                <X size={18} />
+                <X size={17} />
               </button>
             </div>
 
-            <label className="block text-[11px] font-black text-slate-400 uppercase tracking-widest mb-2">
+            <label className="block text-xs font-bold text-[#181A20] mb-1.5">
               Start date
             </label>
             <div className="relative">
-              <Calendar size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <Calendar size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#FF5200] pointer-events-none" />
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full h-14 pl-11 pr-3 rounded-2xl border border-slate-200 bg-slate-50 text-base font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                className="w-full h-12 pl-10 pr-3.5 rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] text-sm font-bold text-[#181A20] focus:bg-white focus:border-[#FF5200] focus:outline-none focus:ring-3 focus:ring-[#FF5200]/15"
               />
             </div>
-            <p className="text-xs text-slate-500 mt-2">
-              Month dates in the PDF start from this day.
+            <p className="text-xs text-[#686B78] mt-2">
+              Month dates in the PDF schedule start from this day.
             </p>
 
-            <div className="mt-5 flex flex-col-reverse sm:flex-row gap-2">
+            <div className="mt-5 flex flex-col-reverse sm:flex-row gap-2.5">
               <button
                 type="button"
                 onClick={onClose}
-                className="h-12 px-4 rounded-xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50"
+                className="h-11 px-4 rounded-2xl border border-[#E2E5EC] font-bold text-[#686B78] hover:bg-[#F4F5F7] text-xs cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={download}
-                className="h-12 flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2"
+                className="h-11 flex-1 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-extrabold flex items-center justify-center gap-2 text-xs shadow-sm shadow-[#FF5200]/20 cursor-pointer"
               >
                 <Download size={16} />
                 Download PDF

@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { computeCarry } from "@/lib/arrears";
 
 // GET members inside a specific ChitGroup along with their payments and won auctions (lifts)
 export async function GET(req: Request) {
   try {
     const session = await getServerSession(authOptions);
-    
+
     if (!session || session.user.role !== "ADMIN") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -16,7 +17,100 @@ export async function GET(req: Request) {
     const groupId = searchParams.get("groupId");
 
     if (!groupId) {
-      return NextResponse.json({ error: "Group ID is required" }, { status: 400 });
+      const adminGroups = await prisma.chitGroup.findMany({
+        where: { adminId: session.user.id },
+        select: { id: true, name: true }
+      });
+      const adminGroupIds = adminGroups.map((g) => g.id);
+
+      if (adminGroupIds.length === 0) {
+        return NextResponse.json([]);
+      }
+
+      const allMemberships = await prisma.groupMember.findMany({
+        where: { groupId: { in: adminGroupIds } },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              phone: true,
+              mobile: true,
+              kycStatus: true,
+              createdAt: true,
+            }
+          },
+          group: {
+            select: { id: true, name: true }
+          }
+        },
+        orderBy: { joinedAt: 'desc' }
+      });
+
+      const allPayments = await prisma.payment.findMany({
+        where: { groupId: { in: adminGroupIds } },
+        select: {
+          id: true,
+          userId: true,
+          groupId: true,
+          membershipId: true,
+          month: true,
+          amount: true,
+          paidAmount: true,
+          status: true,
+        }
+      });
+
+      const byUser = new Map<string, any>();
+      for (const m of allMemberships) {
+        if (!m.user) continue;
+        const cleanEmail = m.user.email && !m.user.email.endsWith("@chitflow.com") ? m.user.email : null;
+        const phone = m.user.mobile || m.user.phone || "";
+        const memberPayments = allPayments.filter(
+          (p) => p.groupId === m.groupId && (p.membershipId === m.id || (!p.membershipId && p.userId === m.userId))
+        );
+        const ticketPaid = memberPayments.reduce((sum, p) => {
+          if (p.paidAmount !== null && p.paidAmount !== undefined) return sum + (Number(p.paidAmount) || 0);
+          return sum + (p.status === "PAID" ? (Number(p.amount) || 0) : 0);
+        }, 0);
+        const { totalArrears: ticketArrears } = computeCarry(memberPayments);
+
+        const existing = byUser.get(m.userId);
+        const groupIdItem = m.group?.id;
+        const groupName = m.group?.name;
+
+        if (!existing) {
+          byUser.set(m.userId, {
+            id: m.user.id,
+            name: m.user.name,
+            mobile: phone,
+            phone,
+            email: cleanEmail,
+            kycStatus: m.user.kycStatus || "pending",
+            createdAt: m.user.createdAt,
+            totalPaid: ticketPaid,
+            totalArrears: ticketArrears,
+            _count: { memberships: 1 },
+            groups: groupIdItem && groupName ? [{ id: groupIdItem, name: groupName, chits: 1 }] : [],
+            groupNames: groupName ? [groupName] : []
+          });
+        } else {
+          existing._count.memberships += 1;
+          existing.totalPaid += ticketPaid;
+          existing.totalArrears += ticketArrears;
+          if (groupIdItem && groupName) {
+            const gEntry = existing.groups.find((g: any) => g.id === groupIdItem);
+            if (gEntry) gEntry.chits += 1;
+            else existing.groups.push({ id: groupIdItem, name: groupName, chits: 1 });
+            if (!existing.groupNames.includes(groupName)) {
+              existing.groupNames.push(groupName);
+            }
+          }
+        }
+      }
+
+      return NextResponse.json(Array.from(byUser.values()));
     }
 
     // Find all memberships for this group
@@ -55,8 +149,17 @@ export async function GET(req: Request) {
           id: p.id,
           month: p.month,
           status: p.status,
-          amount: p.amount
+          amount: p.amount,
+          paidAmount: p.paidAmount ?? null,
+          paymentMode: p.paymentMode ?? null,
+          utrNumber: p.utrNumber ?? null,
+          paymentNote: p.paymentNote ?? null,
+          paidAt: p.paidAt ?? null,
         }));
+
+      // Shortfall left after a month replaces the carried balance.
+      // Adding it on top would count the previous balance twice.
+      const { arrearsByMonth, totalArrears } = computeCarry(userPayments);
 
       // Find which months this member lifted the chit
       const liftedMonths = auctions
@@ -78,6 +181,8 @@ export async function GET(req: Request) {
         customName: m.customName,
         membershipId: m.id,
         payments: userPayments,
+        arrearsByMonth,  // arrears carried INTO each month
+        totalArrears,    // current outstanding arrears
         liftedMonths,
         lifts
       };
@@ -94,13 +199,33 @@ export async function GET(req: Request) {
 export async function PATCH(req: Request) {
   try {
     const session = await getServerSession(authOptions);
-    
+
     if (!session || session.user.role !== "ADMIN") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const body = await req.json();
-    const { userId, groupId, month, status, amount, winnerId, name, phone, membershipId, chitCount, payments, prizeValue, winningBid, dividend } = body;
+    const {
+      userId,
+      groupId,
+      month,
+      status,
+      amount,
+      paidAmount,
+      paymentMode,
+      utrNumber,
+      paymentNote,
+      paidAt,
+      winnerId,
+      name,
+      phone,
+      membershipId,
+      chitCount,
+      payments,
+      prizeValue,
+      winningBid,
+      dividend,
+    } = body;
 
     // CASE 3: Updating membership customName (edit name), User phone, and adding extra chits
     if (name !== undefined || phone !== undefined || chitCount !== undefined) {
@@ -111,7 +236,7 @@ export async function PATCH(req: Request) {
       let membership;
       const targetUserId = userId || (membershipId ? (await prisma.groupMember.findUnique({ where: { id: membershipId } }))?.userId : null);
       const targetGroupId = groupId || (membershipId ? (await prisma.groupMember.findUnique({ where: { id: membershipId } }))?.groupId : null);
-      
+
       // Update customName on GroupMember if name is provided
       if (name !== undefined && membershipId) {
         membership = await prisma.groupMember.update({
@@ -120,11 +245,12 @@ export async function PATCH(req: Request) {
         });
       }
 
-      // Update phone on User if phone is provided
+      // Update both phone and mobile on User so Member Directory & login stay in sync
       if (phone !== undefined && targetUserId) {
+        const cleanPhone = phone.trim() || null;
         await prisma.user.update({
           where: { id: targetUserId },
-          data: { phone: phone.trim() || null }
+          data: { phone: cleanPhone, mobile: cleanPhone }
         });
       }
 
@@ -141,7 +267,7 @@ export async function PATCH(req: Request) {
           // Check group limit
           const group = await prisma.chitGroup.findUnique({ where: { id: targetGroupId } });
           const totalGroupMembers = await prisma.groupMember.count({ where: { groupId: targetGroupId } });
-          
+
           if (group && (totalGroupMembers + diff > (group.membersLimit || group.duration || 20))) {
             return NextResponse.json({ error: `Cannot add more chits. Group limit of ${group.membersLimit} reached.` }, { status: 400 });
           }
@@ -172,7 +298,7 @@ export async function PATCH(req: Request) {
       const targetMonth = Number(month);
       const results = [];
       for (const p of payments) {
-        const { userId: paymentUserId, amount: paymentAmount, status: paymentStatus, membershipId: paymentMembershipId } = p;
+        const { userId: paymentUserId, amount: paymentAmount, status: paymentStatus, membershipId: paymentMembershipId, paidAmount: paymentPaidAmount } = p;
         const existingPayment = await prisma.payment.findFirst({
           where: {
             membershipId: paymentMembershipId || undefined,
@@ -187,7 +313,8 @@ export async function PATCH(req: Request) {
             where: { id: existingPayment.id },
             data: {
               amount: Number(paymentAmount),
-              status: (paymentStatus || existingPayment.status) as any
+              status: (paymentStatus || existingPayment.status) as any,
+              ...(paymentPaidAmount !== undefined ? { paidAmount: paymentPaidAmount === null ? null : Number(paymentPaidAmount) } : {})
             }
           });
         } else {
@@ -198,7 +325,8 @@ export async function PATCH(req: Request) {
               membershipId: paymentMembershipId || null,
               month: targetMonth,
               amount: Number(paymentAmount),
-              status: (paymentStatus || 'PENDING') as any
+              status: (paymentStatus || 'PENDING') as any,
+              ...(paymentPaidAmount !== undefined ? { paidAmount: paymentPaidAmount === null ? null : Number(paymentPaidAmount) } : {})
             }
           });
         }
@@ -210,7 +338,7 @@ export async function PATCH(req: Request) {
     // CASE 1: Updating the Chit Lift winner for the month
     if (winnerId !== undefined) {
       const targetMonth = Number(month);
-      
+
       const existingAuction = await prisma.auction.findFirst({
         where: {
           groupId,
@@ -297,7 +425,7 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ message: "Chit lift winner updated successfully!", auction });
     }
 
-    // CASE 2: Updating payment status/amount
+    // CASE 2: Updating payment status/amount/paidAmount
     if (!userId || !status) {
       return NextResponse.json({ error: "Missing userId or status for payment update" }, { status: 400 });
     }
@@ -313,13 +441,37 @@ export async function PATCH(req: Request) {
 
     let payment;
     const paymentAmount = amount !== undefined ? Number(amount) : 5000;
+    // paidAmount: null clears it, a number sets it, undefined = don't change
+    const paidAmountValue = paidAmount === null ? null
+      : paidAmount !== undefined ? Number(paidAmount)
+        : undefined;
+
+    const modeValue = paymentMode === null ? null
+      : paymentMode !== undefined ? String(paymentMode).toUpperCase()
+      : undefined;
+    const utrValue = utrNumber === null ? null
+      : utrNumber !== undefined ? String(utrNumber).trim()
+      : undefined;
+    const noteValue = paymentNote === null ? null
+      : paymentNote !== undefined ? String(paymentNote).trim()
+      : undefined;
+    const paidAtValue = paidAt === null ? null
+      : paidAt !== undefined ? new Date(paidAt)
+      : (status === 'PAID' || (paidAmountValue !== undefined && paidAmountValue !== null && paidAmountValue > 0))
+        ? new Date()
+        : (status === 'PENDING' && paidAmountValue === null ? null : undefined);
 
     if (existingPayment) {
       payment = await prisma.payment.update({
         where: { id: existingPayment.id },
         data: {
           status: status as any,
-          amount: paymentAmount
+          amount: paymentAmount,
+          ...(paidAmountValue !== undefined ? { paidAmount: paidAmountValue } : {}),
+          ...(modeValue !== undefined ? { paymentMode: modeValue } : {}),
+          ...(utrValue !== undefined ? { utrNumber: utrValue } : {}),
+          ...(noteValue !== undefined ? { paymentNote: noteValue } : {}),
+          ...(paidAtValue !== undefined ? { paidAt: paidAtValue } : {}),
         }
       });
     } else {
@@ -330,7 +482,12 @@ export async function PATCH(req: Request) {
           membershipId: membershipId || null,
           month: Number(month),
           status: status as any,
-          amount: paymentAmount
+          amount: paymentAmount,
+          ...(paidAmountValue !== undefined ? { paidAmount: paidAmountValue } : {}),
+          ...(modeValue !== undefined ? { paymentMode: modeValue } : {}),
+          ...(utrValue !== undefined ? { utrNumber: utrValue } : {}),
+          ...(noteValue !== undefined ? { paymentNote: noteValue } : {}),
+          ...(paidAtValue !== undefined ? { paidAt: paidAtValue } : {}),
         }
       });
     }
@@ -346,7 +503,7 @@ export async function PATCH(req: Request) {
 export async function DELETE(req: Request) {
   try {
     const session = await getServerSession(authOptions);
-    
+
     if (!session || session.user.role !== "ADMIN") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }

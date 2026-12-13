@@ -57,6 +57,7 @@ export default function CreateGroupModal({
   const [liftedContribution, setLiftedContribution] = useState<number | ''>('');
   const [startBid, setStartBid] = useState<number | ''>('');
   const [commissionPct, setCommissionPct] = useState<number | ''>('');
+  const [dueDay, setDueDay] = useState<number | ''>('');
   const [manualSchedule, setManualSchedule] = useState<ManualScheduleEntry[]>(emptyManualSchedule(1));
   const [activeTab, setActiveTab] = useState<'details' | 'schedule'>('details');
   const [mounted, setMounted] = useState(false);
@@ -106,6 +107,7 @@ export default function CreateGroupModal({
         setLiftedContribution(group.liftedContribution || '');
         setStartBid(group.startBid || '');
         setCommissionPct(group.commissionPct !== undefined ? group.commissionPct : 5.0);
+        setDueDay(group.dueDay !== undefined && group.dueDay !== null ? group.dueDay : '');
         setManualSchedule(normalizeManualSchedule(group.manualSchedule, duration));
         setActiveTab(group.calculationType === 'MANUAL' ? 'schedule' : 'details');
       } else {
@@ -118,6 +120,7 @@ export default function CreateGroupModal({
         setLiftedContribution('');
         setStartBid('');
         setCommissionPct('');
+        setDueDay('');
         setManualSchedule(emptyManualSchedule(1));
         setActiveTab('details');
       }
@@ -148,7 +151,6 @@ export default function CreateGroupModal({
     }
   }, [calculationType, totalValue, durationMonths, commissionPct, isOpen]);
 
-  // Keep manual prize rows in sync with duration / members count
   useEffect(() => {
     if (!isOpen || calculationType !== 'MANUAL') return;
     const months = Number(durationMonths) || Number(membersLimit) || 1;
@@ -196,10 +198,11 @@ export default function CreateGroupModal({
     manualSchedule: calculationType === 'MANUAL' ? manualSchedule : null,
   });
 
-  const fieldLabel = 'text-[10px] font-bold text-slate-400 uppercase tracking-widest pl-1';
-  const fieldInput = 'w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-xs font-semibold';
+  const fieldLabel = 'text-[11px] font-bold text-[#686B78] block';
+  const fieldInput =
+    'w-full h-11 px-3.5 rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] focus:bg-white focus:border-[#FF5200] focus:outline-none focus:ring-3 focus:ring-[#FF5200]/15 text-sm font-semibold text-[#181A20] transition-all';
   const cellInput =
-    'w-full h-8 px-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-[11px] font-semibold tabular-nums';
+    'w-full h-9 px-2.5 rounded-xl border border-[#E2E5EC] bg-white focus:border-[#FF5200] focus:outline-none focus:ring-2 focus:ring-[#FF5200]/15 text-xs font-semibold tabular-nums text-[#181A20]';
 
   const handleCalcTypeChange = (type: CalcType) => {
     setCalculationType(type);
@@ -222,21 +225,40 @@ export default function CreateGroupModal({
       Number(monthlyContribution) > 0 &&
       Number(liftedContribution) > 0
     );
+
   const isManualScheduleComplete =
     calculationType !== 'MANUAL' ||
     (
       canOpenPrizeSchedule &&
       manualSchedule.every(
-        (r) => r.bidAmount !== '' && r.bidAmount !== null && r.bidAmount !== undefined
+        (r) =>
+          r.bidAmount !== '' &&
+          r.bidAmount !== null &&
+          r.bidAmount !== undefined &&
+          Number(r.bidAmount) > 0
       )
     );
+
+  const canShowAgentCommission =
+    calculationType === 'MANUAL'
+      ? isManualScheduleComplete
+      : (
+          !!name.trim() &&
+          Number(totalValue) > 0 &&
+          Number(membersLimit) > 0 &&
+          Number(durationMonths) > 0 &&
+          Number(monthlyContribution) > 0 &&
+          (calculationType === 'VARIATION_1'
+            ? Number(liftedContribution) > 0
+            : Number(startBid) > 0) &&
+          Number(commissionPct) >= 0
+        );
 
   const goToPrizeSchedule = () => {
     if (!canOpenPrizeSchedule) return;
     setActiveTab('schedule');
   };
 
-  // If Custom details become incomplete, leave the prize schedule
   useEffect(() => {
     if (!isOpen || calculationType !== 'MANUAL') return;
     if (activeTab === 'schedule' && !canOpenPrizeSchedule) {
@@ -249,33 +271,35 @@ export default function CreateGroupModal({
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 flex items-center justify-center p-4" style={{ zIndex: 9999 }}>
+        <div className="fixed inset-0 flex items-end sm:items-center justify-center sm:p-4" style={{ zIndex: 9999 }}>
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+            className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]"
           />
 
           <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
+            initial={{ opacity: 0, y: 24, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 24, scale: 0.98 }}
             className={cn(
-              'relative w-full bg-white rounded-2xl p-4 shadow-2xl border border-slate-200 z-10 flex flex-col overflow-hidden',
-              calculationType === 'MANUAL' ? 'max-w-lg' : 'max-w-md'
+              'relative w-full bg-white rounded-t-[28px] sm:rounded-[28px] p-4 sm:p-5 shadow-2xl border border-slate-200 z-10 flex flex-col overflow-hidden',
+              calculationType === 'MANUAL' ? 'sm:max-w-lg' : 'sm:max-w-md'
             )}
-            style={{ maxHeight: '80vh' }}
+            style={{ maxHeight: '88dvh' }}
           >
-            <div className="flex items-center justify-between gap-3 mb-3">
-              <div className="flex p-1 bg-slate-100 rounded-xl flex-1">
+            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden shrink-0" />
+
+            <div className="flex items-center justify-between gap-2.5 mb-3.5 shrink-0">
+              <div className="flex p-1 bg-[#F4F5F7] rounded-2xl flex-1">
                 <button
                   type="button"
                   onClick={() => setActiveTab('details')}
                   className={cn(
-                    'flex-1 py-1.5 text-xs font-bold rounded-lg transition-all',
-                    activeTab === 'details' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    'flex-1 h-9 text-xs font-extrabold rounded-xl transition-all cursor-pointer',
+                    activeTab === 'details' ? 'bg-white text-[#FF5200] shadow-xs' : 'text-[#686B78]'
                   )}
                 >
                   Group Details
@@ -290,17 +314,18 @@ export default function CreateGroupModal({
                       : undefined
                   }
                   className={cn(
-                    'flex-1 py-1.5 text-xs font-bold rounded-lg transition-all',
-                    activeTab === 'schedule' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700',
-                    calculationType === 'MANUAL' && !canOpenPrizeSchedule && 'opacity-40 cursor-not-allowed hover:text-slate-500'
+                    'flex-1 h-9 text-xs font-extrabold rounded-xl transition-all cursor-pointer',
+                    activeTab === 'schedule' ? 'bg-white text-[#FF5200] shadow-xs' : 'text-[#686B78]',
+                    calculationType === 'MANUAL' && !canOpenPrizeSchedule && 'opacity-40 cursor-not-allowed'
                   )}
                 >
                   {calculationType === 'MANUAL' ? 'Prize Schedule' : 'Schedule Preview'}
                 </button>
               </div>
               <button
+                type="button"
                 onClick={onClose}
-                className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-400 transition-colors flex-shrink-0"
+                className="w-9 h-9 rounded-full bg-[#F4F5F7] hover:bg-slate-200 text-[#686B78] flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -309,7 +334,7 @@ export default function CreateGroupModal({
             <div className="flex-1 flex flex-col min-h-0">
               {activeTab === 'details' ? (
                 <form onSubmit={onSubmit} className="flex flex-col flex-1 min-h-0">
-                  <div className="flex-1 overflow-y-auto pr-2 pb-2 space-y-3">
+                  <div className="flex-1 overflow-y-auto pr-1 pb-2 space-y-3.5">
                     <input type="hidden" name="calculationType" value={calculationType} />
                     <input
                       type="hidden"
@@ -324,15 +349,15 @@ export default function CreateGroupModal({
                       )}
                     />
 
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <label className={fieldLabel}>Calculation Model</label>
-                      <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl">
+                      <div className="grid grid-cols-3 gap-1 p-1 bg-[#F4F5F7] rounded-2xl">
                         <button
                           type="button"
                           onClick={() => handleCalcTypeChange('VARIATION_1')}
                           className={cn(
-                            'py-1.5 text-[11px] font-bold rounded-lg transition-all',
-                            calculationType === 'VARIATION_1' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500'
+                            'h-9 text-xs font-extrabold rounded-xl transition-all cursor-pointer',
+                            calculationType === 'VARIATION_1' ? 'bg-white text-[#FF5200] shadow-xs' : 'text-[#686B78]'
                           )}
                         >
                           Return Pay
@@ -341,8 +366,8 @@ export default function CreateGroupModal({
                           type="button"
                           onClick={() => handleCalcTypeChange('VARIATION_2')}
                           className={cn(
-                            'py-1.5 text-[11px] font-bold rounded-lg transition-all',
-                            calculationType === 'VARIATION_2' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500'
+                            'h-9 text-xs font-extrabold rounded-xl transition-all cursor-pointer',
+                            calculationType === 'VARIATION_2' ? 'bg-white text-[#FF5200] shadow-xs' : 'text-[#686B78]'
                           )}
                         >
                           Fixed Pay
@@ -351,37 +376,29 @@ export default function CreateGroupModal({
                           type="button"
                           onClick={() => handleCalcTypeChange('MANUAL')}
                           className={cn(
-                            'py-1.5 text-[11px] font-bold rounded-lg transition-all flex items-center justify-center gap-1',
-                            calculationType === 'MANUAL' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500'
+                            'h-9 text-xs font-extrabold rounded-xl transition-all flex items-center justify-center gap-1 cursor-pointer',
+                            calculationType === 'MANUAL' ? 'bg-white text-[#FF5200] shadow-xs' : 'text-[#686B78]'
                           )}
                         >
-                          <PenLine size={11} />
+                          <PenLine size={12} />
                           Custom
                         </button>
                       </div>
                     </div>
 
-                    {calculationType === 'MANUAL' && (
-                      <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-[11px] text-slate-600 font-medium leading-relaxed space-y-1">
-                        <p className="font-bold text-slate-800">How Custom works</p>
-                        <p>1. Fill <span className="font-semibold">all fields</span> below (name, value, members, pays).</p>
-                        <p>2. Then open <span className="font-semibold">Prize Schedule</span> to enter prize for each month.</p>
+                    {calculationType === 'MANUAL' ? (
+                      <div className="rounded-2xl bg-[#FFF8F4] border border-[#FFD9C4] px-3.5 py-2.5 text-xs text-[#181A20] font-medium leading-relaxed space-y-0.5">
+                        <p className="font-extrabold text-[#FF5200]">How Custom works</p>
+                        <p>1. Fill all details below (name, value, members, pays).</p>
+                        <p>2. Open Prize Schedule to enter the prize per month.</p>
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl bg-[#FFF8F4] border border-[#FFD9C4] px-3.5 py-2 text-[11px] text-[#D94300] font-bold">
+                        Dues are generated dynamically. Check Schedule Preview before saving.
                       </div>
                     )}
 
-                    {calculationType === 'VARIATION_1' && (
-                      <div className="rounded-xl bg-amber-50/50 border border-amber-200/80 px-3 py-1.5 text-[10px] text-amber-800 font-semibold">
-                        <p>⚠️ Dues are generated dynamically. Verify schedule preview before creating.</p>
-                      </div>
-                    )}
-
-                    {calculationType === 'VARIATION_2' && (
-                      <div className="rounded-xl bg-amber-50/50 border border-amber-200/80 px-3 py-1.5 text-[10px] text-amber-800 font-semibold">
-                        <p>⚠️ Dues are generated dynamically. Verify schedule preview before creating.</p>
-                      </div>
-                    )}
-
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <label className={fieldLabel}>Group Name</label>
                       <input
                         required
@@ -393,8 +410,8 @@ export default function CreateGroupModal({
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="space-y-1">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="space-y-1.5">
                         <label className={fieldLabel}>Total Value (₹)</label>
                         <input
                           required
@@ -402,10 +419,11 @@ export default function CreateGroupModal({
                           name="totalValue"
                           value={totalValue}
                           onChange={(e) => setTotalValue(parseNum(e.target.value))}
+                          placeholder="100000"
                           className={fieldInput}
                         />
                       </div>
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <label className={fieldLabel}>Members Limit</label>
                         <input
                           required
@@ -417,13 +435,37 @@ export default function CreateGroupModal({
                             setMembersLimit(val);
                             setDurationMonths(val);
                           }}
+                          placeholder="20"
                           className={fieldInput}
                         />
                       </div>
                     </div>
 
-                    <div className={cn('grid gap-2', calculationType === 'MANUAL' ? 'grid-cols-1' : 'grid-cols-2')}>
-                      <div className="space-y-1">
+                    <div className="space-y-1.5">
+                      <label className={fieldLabel}>Monthly Due Day (Optional, 1–28)</label>
+                      <input
+                        type="number"
+                        name="dueDay"
+                        min={1}
+                        max={28}
+                        value={dueDay}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (raw === '') {
+                            setDueDay('');
+                            return;
+                          }
+                          const parsed = parseInt(raw, 10);
+                          if (!isNaN(parsed)) {
+                            setDueDay(Math.max(1, Math.min(28, parsed)));
+                          }
+                        }}
+                        placeholder="e.g. 5 (5th of every month)"
+                        className={fieldInput}
+                      />
+                    </div>
+                    <div className={cn('grid gap-2.5', calculationType === 'MANUAL' ? 'grid-cols-1' : 'grid-cols-2')}>
+                      <div className="space-y-1.5">
                         <label className={fieldLabel}>Duration (Months)</label>
                         <input
                           required
@@ -431,11 +473,12 @@ export default function CreateGroupModal({
                           name="durationMonths"
                           value={durationMonths}
                           onChange={(e) => setDurationMonths(parseNum(e.target.value, 1))}
+                          placeholder="20"
                           className={fieldInput}
                         />
                       </div>
                       {calculationType !== 'MANUAL' && (
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <label className={fieldLabel}>Commission %</label>
                           <input
                             required
@@ -453,7 +496,7 @@ export default function CreateGroupModal({
                     {calculationType === 'MANUAL' && (
                       <>
                         <input type="hidden" name="commissionPct" value={0} />
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-2.5">
                           <div className="space-y-1">
                             <label className={fieldLabel}>Monthly Pay</label>
                             <input
@@ -465,7 +508,7 @@ export default function CreateGroupModal({
                               placeholder="Before lift"
                               className={fieldInput}
                             />
-                            <p className="text-[9px] text-slate-400 pl-1">What members pay each month</p>
+                            <p className="text-[10px] text-[#686B78] pl-1">Regular installment</p>
                           </div>
                           <div className="space-y-1">
                             <label className={fieldLabel}>After Lift Pay</label>
@@ -478,14 +521,14 @@ export default function CreateGroupModal({
                               placeholder="After winning"
                               className={fieldInput}
                             />
-                            <p className="text-[9px] text-slate-400 pl-1">What winners pay after lift</p>
+                            <p className="text-[10px] text-[#686B78] pl-1">After member lifts</p>
                           </div>
                         </div>
                       </>
                     )}
 
                     {calculationType === 'VARIATION_1' && (
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-2 gap-2.5">
                         <div className="space-y-1">
                           <label className={fieldLabel}>Regular Pay</label>
                           <input
@@ -499,9 +542,9 @@ export default function CreateGroupModal({
                           <button
                             type="button"
                             onClick={() => setMonthlyContribution(suggestedVar1Monthly)}
-                            className="text-[9px] text-blue-500 font-bold hover:underline block pl-1"
+                            className="text-[11px] text-[#FF5200] font-bold hover:underline block pl-1"
                           >
-                            Sug: ₹{suggestedVar1Monthly.toLocaleString('en-IN')}
+                            Use ₹{suggestedVar1Monthly.toLocaleString('en-IN')}
                           </button>
                         </div>
                         <div className="space-y-1">
@@ -517,16 +560,16 @@ export default function CreateGroupModal({
                           <button
                             type="button"
                             onClick={() => setLiftedContribution(suggestedVar1Lifted)}
-                            className="text-[9px] text-blue-500 font-bold hover:underline block pl-1"
+                            className="text-[11px] text-[#FF5200] font-bold hover:underline block pl-1"
                           >
-                            Sug: ₹{suggestedVar1Lifted.toLocaleString('en-IN')}
+                            Use ₹{suggestedVar1Lifted.toLocaleString('en-IN')}
                           </button>
                         </div>
                       </div>
                     )}
 
                     {calculationType === 'VARIATION_2' && (
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-2 gap-2.5">
                         <div className="space-y-1">
                           <label className={fieldLabel}>Fixed Pay</label>
                           <input
@@ -540,9 +583,9 @@ export default function CreateGroupModal({
                           <button
                             type="button"
                             onClick={() => handleMonthlyContributionChange(suggestedVar2Monthly)}
-                            className="text-[9px] text-blue-500 font-bold hover:underline block pl-1"
+                            className="text-[11px] text-[#FF5200] font-bold hover:underline block pl-1"
                           >
-                            Sug: ₹{suggestedVar2Monthly.toLocaleString('en-IN')}
+                            Use ₹{suggestedVar2Monthly.toLocaleString('en-IN')}
                           </button>
                         </div>
                         <div className="space-y-1">
@@ -558,9 +601,9 @@ export default function CreateGroupModal({
                           <button
                             type="button"
                             onClick={() => handleStartBidChange(suggestedVar2StartBid)}
-                            className="text-[9px] text-blue-500 font-bold hover:underline block pl-1"
+                            className="text-[11px] text-[#FF5200] font-bold hover:underline block pl-1"
                           >
-                            Sug: ₹{suggestedVar2StartBid.toLocaleString('en-IN')}
+                            Use ₹{suggestedVar2StartBid.toLocaleString('en-IN')}
                           </button>
                         </div>
                       </div>
@@ -573,30 +616,48 @@ export default function CreateGroupModal({
                           onClick={goToPrizeSchedule}
                           disabled={!canOpenPrizeSchedule}
                           className={cn(
-                            'w-full h-10 rounded-xl border text-xs font-bold transition-colors',
+                            'w-full h-11 rounded-2xl border text-xs font-extrabold transition-colors',
                             canOpenPrizeSchedule
-                              ? 'border-dashed border-blue-300 bg-blue-50/60 text-blue-700 hover:bg-blue-50'
+                              ? 'border-dashed border-[#FF5200]/50 bg-[#FFF3EC] text-[#FF5200] hover:bg-[#FFE6D6] cursor-pointer'
                               : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
                           )}
                         >
                           {canOpenPrizeSchedule
                             ? `Enter prize for ${dVal} months →`
-                            : 'Fill all fields above to continue'}
+                            : 'Fill all fields above to enter prizes'}
                         </button>
-                        {!canOpenPrizeSchedule && (
-                          <p className="text-[10px] text-amber-600 font-medium pl-1">
-                            Required: name, total value, members, duration, monthly pay, after lift pay.
-                          </p>
-                        )}
+                      </div>
+                    )}
+
+                    {canShowAgentCommission && (
+                      <div className="bg-[#181A20] text-white rounded-2xl p-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                              <TrendingUp size={11} /> Total Agent Commission
+                            </span>
+                            <p className="text-xl font-extrabold text-emerald-400 mt-1 tabular-nums">
+                              ₹{scheduleData.agentEarnings.toLocaleString('en-IN')}
+                            </p>
+                          </div>
+                          <div className="text-right space-y-1">
+                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                              {scheduleData.agentEarningsPct}% yield
+                            </span>
+                            <p className="text-[11px] text-slate-400 tabular-nums">
+                              Collected ₹{scheduleData.totalCollected.toLocaleString('en-IN')}
+                            </p>
+                          </div>
+                        </div>
                       </div>
                     )}
                   </div>
 
-                  <div className="pt-2 border-t border-slate-100 flex gap-2 bg-white mt-auto z-10">
+                  <div className="pt-3 border-t border-slate-100 flex gap-2.5 bg-white mt-auto z-10">
                     <button
                       type="button"
                       onClick={onClose}
-                      className="flex-1 h-9 rounded-xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 transition-all text-xs uppercase tracking-wider"
+                      className="flex-1 h-11 rounded-2xl border border-[#ECEEF2] font-bold text-[#686B78] hover:bg-[#F8F9FB] transition-all text-xs cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -605,7 +666,7 @@ export default function CreateGroupModal({
                         type="button"
                         onClick={goToPrizeSchedule}
                         disabled={!canOpenPrizeSchedule}
-                        className="flex-[2] h-9 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black transition-all flex items-center justify-center gap-2 text-xs uppercase tracking-wider shadow-lg shadow-blue-500/20 disabled:opacity-75"
+                        className="flex-[2] h-11 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-extrabold transition-all flex items-center justify-center gap-2 text-xs shadow-md shadow-[#FF5200]/20 disabled:opacity-60 cursor-pointer"
                       >
                         Enter Prizes
                       </button>
@@ -613,7 +674,7 @@ export default function CreateGroupModal({
                       <button
                         type="submit"
                         disabled={isSubmitting}
-                        className="flex-[2] h-9 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black transition-all flex items-center justify-center gap-2 text-xs uppercase tracking-wider shadow-lg shadow-blue-500/20 disabled:opacity-75"
+                        className="flex-[2] h-11 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-extrabold transition-all flex items-center justify-center gap-2 text-xs shadow-md shadow-[#FF5200]/20 disabled:opacity-60 cursor-pointer"
                       >
                         {isSubmitting ? (group ? 'Updating...' : 'Creating...') : (group ? 'Update Group' : 'Create Group')}
                       </button>
@@ -622,71 +683,73 @@ export default function CreateGroupModal({
                 </form>
               ) : (
                 <div className="flex flex-col flex-1 min-h-0">
-                  <div className="flex-1 overflow-y-auto pr-2 space-y-3 pb-2">
-                    {/* Show agent earnings card for all calculation types */}
-                    <div className="bg-slate-900 text-white rounded-2xl p-4">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-[9px] font-bold uppercase tracking-widest text-slate-400 flex items-center gap-1">
-                            <TrendingUp size={10} /> Agent Earnings
-                          </span>
-                          <p className="text-lg font-black text-emerald-400 mt-0.5">
-                            ₹{scheduleData.agentEarnings.toLocaleString('en-IN')}
-                          </p>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                            {scheduleData.agentEarningsPct}% yield
-                          </span>
+                  <div className="flex-1 overflow-y-auto pr-1 space-y-3 pb-2">
+                    {canShowAgentCommission ? (
+                      <div className="bg-[#181A20] text-white rounded-2xl p-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                              <TrendingUp size={11} /> Total Agent Commission
+                            </span>
+                            <p className="text-xl font-extrabold text-emerald-400 mt-1 tabular-nums">
+                              ₹{scheduleData.agentEarnings.toLocaleString('en-IN')}
+                            </p>
+                          </div>
+                          <div className="text-right space-y-1">
+                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                              {scheduleData.agentEarningsPct}% yield
+                            </span>
+                            <p className="text-[11px] text-slate-400 tabular-nums">
+                              Collected ₹{scheduleData.totalCollected.toLocaleString('en-IN')}
+                            </p>
+                          </div>
                         </div>
                       </div>
-                    </div>
+                    ) : calculationType === 'MANUAL' ? (
+                      <div className="rounded-2xl border border-dashed border-[#E2E5EC] bg-[#F8F9FB] px-3.5 py-3 text-xs text-[#686B78] font-semibold">
+                        Enter a prize for every month to preview total agent commission.
+                      </div>
+                    ) : null}
 
                     {calculationType === 'MANUAL' ? (
-                      <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white shadow-sm">
-                        <div className="px-3 py-2.5 bg-slate-50 border-b border-slate-100 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                              Prize per month
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => setActiveTab('details')}
-                              className="text-[10px] font-bold text-blue-600 hover:underline"
-                            >
-                              Edit details
-                            </button>
-                          </div>
-                          <div className="flex items-center justify-between gap-4">
-                            <p className="text-[11px] text-slate-500">
-                              Monthly ₹{(Number(monthlyContribution) || 0).toLocaleString('en-IN')}
-                              {' · '}
-                              After lift ₹{(Number(liftedContribution) || 0).toLocaleString('en-IN')}
+                      <div className="rounded-2xl border border-[#ECEEF2] overflow-hidden bg-white shadow-xs">
+                        <div className="px-3.5 py-2.5 bg-[#F8F9FB] border-b border-[#ECEEF2] flex items-center justify-between">
+                          <div>
+                            <p className="text-xs font-extrabold text-[#181A20]">Prize per month</p>
+                            <p className="text-[11px] text-[#686B78] font-medium">
+                              Monthly ₹{(Number(monthlyContribution) || 0).toLocaleString('en-IN')} · After lift ₹{(Number(liftedContribution) || 0).toLocaleString('en-IN')}
                             </p>
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('details')}
+                            className="text-xs font-bold text-[#FF5200] hover:underline cursor-pointer"
+                          >
+                            Edit details
+                          </button>
                         </div>
                         <table className="w-full text-left">
                           <thead>
-                            <tr className="border-b border-slate-100 bg-slate-50/80">
-                              <th className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 w-12">Month</th>
-                              <th className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 w-28">Prize (₹)</th>
-                              <th className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Increase (₹)</th>
+                            <tr className="border-b border-slate-100 bg-[#F8F9FB]">
+                              <th className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#686B78] w-14">Mo</th>
+                              <th className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#686B78] w-32">Prize (₹)</th>
+                              <th className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#686B78]">Increase (₹)</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-50">
+                          <tbody className="divide-y divide-slate-100">
                             {manualSchedule.map((row, index) => {
                               const prevVal = index > 0 ? manualSchedule[index - 1].bidAmount : '';
                               const currVal = row.bidAmount;
-                              const diffValue = (prevVal === '' || currVal === '') ? '' : (Number(currVal) - Number(prevVal));
+                              const diffValue = prevVal === '' || currVal === '' ? '' : Number(currVal) - Number(prevVal);
 
                               return (
                                 <tr key={row.month} className="hover:bg-slate-50/80">
-                                  <td className="px-3 py-2 text-xs font-bold text-slate-700">M{row.month}</td>
+                                  <td className="px-3 py-2 text-xs font-extrabold text-[#181A20]">M{row.month}</td>
                                   <td className="px-3 py-1.5">
                                     <input
                                       type="number"
                                       min={0}
-                                      placeholder="Enter prize"
+                                      placeholder="Prize"
                                       value={row.bidAmount}
                                       onChange={(e) =>
                                         updateManualRow(index, 'bidAmount', parseNum(e.target.value))
@@ -696,7 +759,7 @@ export default function CreateGroupModal({
                                   </td>
                                   <td className="px-3 py-1.5">
                                     {index === 0 ? (
-                                      <span className="text-[11px] text-slate-400 font-semibold pl-2">—</span>
+                                      <span className="text-xs text-slate-400 font-semibold pl-2">—</span>
                                     ) : (
                                       <input
                                         type="number"
@@ -724,21 +787,21 @@ export default function CreateGroupModal({
                       <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white shadow-sm">
                         <table className="w-full text-left">
                           <thead>
-                            <tr className="border-b border-slate-100 bg-slate-50">
-                              <th className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Mo</th>
-                              <th className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Pay</th>
-                              <th className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 text-right">Prize (Bid)</th>
+                            <tr className="border-b border-slate-100 bg-[#F8F9FB]">
+                              <th className="px-3.5 py-2.5 text-[10px] font-bold uppercase tracking-wider text-[#686B78]">Mo</th>
+                              <th className="px-3.5 py-2.5 text-[10px] font-bold uppercase tracking-wider text-[#686B78]">Pay</th>
+                              <th className="px-3.5 py-2.5 text-[10px] font-bold uppercase tracking-wider text-[#686B78] text-right">Prize</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-50 text-xs">
+                          <tbody className="divide-y divide-slate-100 text-xs">
                             {scheduleData.rows.map((row) => (
-                              <tr key={row.month} className="hover:bg-slate-50 transition-colors">
-                                <td className="px-3 py-2 font-semibold text-slate-700">{row.month}</td>
-                                <td className="px-3 py-2 text-slate-600">
+                              <tr key={row.month} className="hover:bg-[#F8F9FB] transition-colors">
+                                <td className="px-3.5 py-2.5 font-extrabold text-[#181A20]">M{row.month}</td>
+                                <td className="px-3.5 py-2.5 text-[#686B78] tabular-nums">
                                   {calculationType === 'VARIATION_1' ? (
                                     <span className="flex flex-col">
                                       <span>Reg ₹{row.monthlyPaymentValueRegular.toLocaleString('en-IN')}</span>
-                                      <span className="text-emerald-600 font-semibold">
+                                      <span className="text-emerald-700 font-bold">
                                         Lift ₹{row.monthlyPaymentValueLifted.toLocaleString('en-IN')}
                                       </span>
                                     </span>
@@ -746,7 +809,7 @@ export default function CreateGroupModal({
                                     <span>₹{row.monthlyPaymentValueRegular.toLocaleString('en-IN')}</span>
                                   )}
                                 </td>
-                                <td className="px-3 py-2 text-right font-bold text-slate-900">
+                                <td className="px-3.5 py-2.5 text-right font-extrabold text-[#181A20] tabular-nums">
                                   ₹{row.bidAmount.toLocaleString('en-IN')}
                                 </td>
                               </tr>
@@ -758,7 +821,7 @@ export default function CreateGroupModal({
                   </div>
 
                   {calculationType === 'MANUAL' && (
-                    <form onSubmit={onSubmit} className="pt-2 border-t border-slate-100 flex gap-2 bg-white mt-auto z-10">
+                    <form onSubmit={onSubmit} className="pt-3 border-t border-slate-100 flex gap-2.5 bg-white mt-auto z-10">
                       <input type="hidden" name="calculationType" value={calculationType} />
                       <input type="hidden" name="name" value={name} />
                       <input type="hidden" name="totalValue" value={totalValue} />
@@ -766,6 +829,7 @@ export default function CreateGroupModal({
                       <input type="hidden" name="durationMonths" value={durationMonths} />
                       <input type="hidden" name="commissionPct" value={0} />
                       <input type="hidden" name="monthlyContribution" value={monthlyContribution || 0} />
+                      <input type="hidden" name="dueDay" value={dueDay} />
                       <input type="hidden" name="liftedContribution" value={liftedContribution || 0} />
                       <input
                         type="hidden"
@@ -782,14 +846,14 @@ export default function CreateGroupModal({
                       <button
                         type="button"
                         onClick={() => setActiveTab('details')}
-                        className="flex-1 h-9 rounded-xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 transition-all text-xs uppercase tracking-wider"
+                        className="flex-1 h-11 rounded-2xl border border-[#ECEEF2] font-bold text-[#686B78] hover:bg-[#F8F9FB] transition-all text-xs cursor-pointer"
                       >
                         Details
                       </button>
                       <button
                         type="submit"
                         disabled={isSubmitting || !isManualScheduleComplete}
-                        className="flex-[2] h-9 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black transition-all text-xs uppercase tracking-wider shadow-lg shadow-blue-500/20 disabled:opacity-75"
+                        className="flex-[2] h-11 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-extrabold transition-all text-xs shadow-md shadow-[#FF5200]/20 disabled:opacity-60 cursor-pointer"
                       >
                         {isSubmitting ? (group ? 'Updating...' : 'Creating...') : (group ? 'Update Group' : 'Create Group')}
                       </button>

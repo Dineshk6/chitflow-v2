@@ -154,6 +154,12 @@ export async function PATCH(
     if (body.manualSchedule !== undefined) {
       dataToUpdate.manualSchedule = body.manualSchedule;
     }
+    if (body.dueDay !== undefined) {
+      dataToUpdate.dueDay =
+        body.dueDay !== null && body.dueDay !== ''
+          ? Math.min(28, Math.max(1, parseInt(body.dueDay, 10) || 0)) || null
+          : null;
+    }
 
     const updatedGroup = await prisma.chitGroup.update({
       where: { id },

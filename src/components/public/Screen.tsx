@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { ArrowLeft, ShieldCheck } from 'lucide-react';
+import { ChitFlowLogo, ChitFlowMark } from '@/components/brand/ChitFlowLogo';
 
 export function Screen({
   children,
@@ -15,32 +17,61 @@ export function Screen({
   showHome?: boolean;
 }) {
   return (
-    <div className="min-h-dvh bg-[#eef3fb] px-3 py-3 sm:px-5 sm:py-5">
-      <div className="mx-auto grid min-h-[calc(100dvh-1.5rem)] max-w-6xl gap-3 sm:min-h-[calc(100dvh-2.5rem)] sm:gap-4 lg:grid-cols-2">
-        <aside className="hidden flex-col justify-between rounded-[28px] bg-black px-10 py-10 text-white lg:flex">
-          <p className="text-lg font-semibold">ChitFlow</p>
-          <div>
-            <p className="text-sm font-medium text-blue-300">{kicker}</p>
-            <p className="mt-2 text-4xl font-semibold tracking-tight">{headline}</p>
-            <p className="mt-3 max-w-sm text-base leading-relaxed text-white/75">{detail}</p>
-          </div>
+    <div className="min-h-dvh bg-[#F4F5F7] flex flex-col">
+      {/* Clean White Sticky Top Bar */}
+      <header className="sticky top-0 z-20 bg-white border-b border-[#ECEEF2]">
+        <div className="mx-auto max-w-5xl px-4 h-14 flex items-center justify-between">
           {showHome ? (
-            <Link href="/" className="text-sm font-medium text-white/70">
-              Back to home
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[#F4F5F7] text-xs font-bold text-[#181A20] hover:bg-[#EAECEF] transition-colors"
+            >
+              <ArrowLeft size={15} />
+              Home
             </Link>
           ) : (
-            <p className="text-sm text-white/45">Added by your agent</p>
+            <ChitFlowLogo size={28} />
           )}
-        </aside>
+          <span className="rounded-full bg-[#FFF3EC] border border-[#FFD9C4] px-3 py-1 text-[11px] font-extrabold text-[#FF5200]">
+            {kicker}
+          </span>
+        </div>
+      </header>
 
-        <div className="flex items-center justify-center">
-          <div className="my-auto w-full max-w-md">
-            {showHome && (
-              <Link href="/" className="mb-3 inline-flex text-sm font-semibold text-blue-600 lg:hidden">
-                Back to home
-              </Link>
-            )}
-            <div className="rounded-[28px] bg-white p-5 shadow-sm ring-1 ring-blue-100 sm:p-6">{children}</div>
+      <div className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:py-10 flex items-center justify-center">
+        <div className="w-full grid gap-5 lg:grid-cols-12 items-stretch max-w-4xl">
+          {/* Desktop Clean Info Card */}
+          <aside className="hidden lg:flex lg:col-span-5 flex-col justify-between rounded-[24px] bg-white border border-[#ECEEF2] p-8 shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
+            <div className="flex items-center gap-2.5">
+              <ChitFlowMark size={36} />
+              <p className="text-lg font-extrabold tracking-tight text-[#181A20]">
+                Chit<span className="text-[#FF5200]">Flow</span>
+              </p>
+            </div>
+
+            <div className="my-8">
+              <span className="inline-block rounded-full bg-[#FFF3EC] px-3 py-1 text-[11px] font-extrabold text-[#FF5200]">
+                {kicker} Portal
+              </span>
+              <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-[#181A20] leading-tight">
+                {headline}
+              </h2>
+              <p className="mt-2.5 text-sm leading-relaxed text-[#686B78]">
+                {detail}
+              </p>
+            </div>
+
+            <div className="pt-4 border-t border-[#ECEEF2] flex items-center gap-2 text-xs font-semibold text-[#686B78]">
+              <ShieldCheck size={15} className="text-[#FF5200]" />
+              <span>Secure chit fund ledger</span>
+            </div>
+          </aside>
+
+          {/* Form Card */}
+          <div className="lg:col-span-7 flex items-center justify-center">
+            <div className="w-full max-w-md bg-white rounded-[24px] p-5 sm:p-8 shadow-[0_2px_14px_rgba(17,24,39,0.04)] border border-[#ECEEF2]">
+              {children}
+            </div>
           </div>
         </div>
       </div>
@@ -49,4 +80,4 @@ export function Screen({
 }
 
 export const inputClass =
-  'h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-900 outline-none placeholder:text-sm placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/10';
+  'h-12 w-full rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] px-4 text-sm font-semibold text-[#181A20] outline-none placeholder:text-sm placeholder:font-normal placeholder:text-slate-400 transition-all focus:bg-white focus:border-[#FF5200] focus:ring-3 focus:ring-[#FF5200]/15';

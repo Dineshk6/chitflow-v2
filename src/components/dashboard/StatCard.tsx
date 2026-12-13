@@ -27,22 +27,22 @@ export default function DashboardCard({
 }: DashboardCardProps) {
   return (
     <motion.div
-      whileHover={{ y: -5 }}
+      whileHover={{ y: -2 }}
       className={cn(
-        "surface-card p-6 !rounded-2xl",
+        "app-card p-5 transition-all",
         className
       )}
     >
-      <div className="flex items-center justify-between mb-4">
-        <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400">
-          <Icon size={24} />
+      <div className="flex items-center justify-between mb-3">
+        <div className="w-10 h-10 rounded-2xl bg-[#FFF3EC] text-[#FF5200] flex items-center justify-center">
+          <Icon size={20} strokeWidth={2.2} />
         </div>
         {trend && (
           <div className={cn(
-            "flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full",
+            "flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full",
             trend.isUp 
-              ? "bg-blue-50 text-blue-600" 
-              : "bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400"
+              ? "bg-emerald-50 text-emerald-700" 
+              : "bg-rose-50 text-rose-600"
           )}>
             <span>{trend.isUp ? '↑' : '↓'}</span>
             <span>{trend.value}</span>
@@ -50,10 +50,10 @@ export default function DashboardCard({
         )}
       </div>
       <div>
-        <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">{title}</p>
-        <h3 className="text-2xl font-bold text-slate-900 dark:text-white">{value}</h3>
+        <p className="text-xs font-semibold text-[#686B78] mb-1">{title}</p>
+        <h3 className="text-2xl font-extrabold text-[#181A20] tabular-nums">{value}</h3>
         {description && (
-          <p className="text-xs text-slate-400 dark:text-slate-500 mt-2">{description}</p>
+          <p className="text-xs text-slate-400 mt-1.5">{description}</p>
         )}
       </div>
     </motion.div>

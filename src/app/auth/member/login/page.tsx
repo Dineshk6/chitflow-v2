@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Loader2 } from 'lucide-react';
+import { Loader2, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { clearAllAuthSessions } from '@/lib/auth-client';
-import { Screen, inputClass } from '@/components/public/Screen';
+import { Screen } from '@/components/public/Screen';
 
 export default function MemberLoginPage() {
   const router = useRouter();
@@ -49,36 +50,52 @@ export default function MemberLoginPage() {
 
   return (
     <Screen
-      showHome={false}
+      showHome={true}
       kicker="Member"
-      headline="Your chit."
-      detail="Sign in with the mobile number your agent saved."
+      headline="Your live chit passbook."
+      detail="View monthly dues, payment status, and auction wins in one tap with your mobile number."
     >
       <form onSubmit={handleLogin}>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Member sign in</h1>
-        <p className="mt-1 text-sm text-slate-600">Use the mobile number on your chit.</p>
+        <h1 className="text-2xl font-extrabold tracking-tight text-[#181A20]">Member sign in</h1>
+        <p className="mt-1 text-sm text-[#686B78]">Use the 10-digit mobile number saved by your agent.</p>
 
         <label className="mt-5 block">
-          <span className="text-sm font-semibold text-slate-800">Mobile number</span>
-          <input
-            type="tel"
-            inputMode="numeric"
-            autoComplete="tel"
-            maxLength={10}
-            value={phone}
-            onChange={(e) => {
-              setPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
-              setError('');
-            }}
-            placeholder="9876543210"
-            className={`${inputClass} mt-2`}
-          />
+          <span className="text-xs font-bold text-[#181A20]">Mobile number</span>
+          <div className="mt-1.5 flex items-center h-12 rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] focus-within:bg-white focus-within:border-[#FF5200] focus-within:ring-3 focus-within:ring-[#FF5200]/15 transition-all overflow-hidden">
+            <span className="px-3.5 h-full flex items-center text-sm font-extrabold text-[#686B78] border-r border-[#E2E5EC] bg-[#F1F3F6]">
+              +91
+            </span>
+            <input
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel"
+              maxLength={10}
+              value={phone}
+              onChange={(e) => {
+                setPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
+                setError('');
+              }}
+              placeholder="9876543210"
+              className="h-full flex-1 bg-transparent px-3.5 text-base font-bold tracking-wide text-[#181A20] outline-none placeholder:text-sm placeholder:font-normal placeholder:text-slate-400"
+            />
+          </div>
         </label>
-        {error && <p className="mt-2 text-sm font-medium text-rose-600">{error}</p>}
+        {error && <p className="mt-2 text-xs font-semibold text-rose-600">{error}</p>}
 
-        <button type="submit" disabled={isLoading} className="mt-4 flex h-10 w-full items-center justify-center rounded-lg bg-blue-600 text-sm font-semibold text-white disabled:opacity-70">
-          {isLoading ? <Loader2 className="animate-spin" size={20} /> : 'Continue'}
+        <button
+          type="submit"
+          disabled={isLoading}
+          className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-sm font-bold text-white shadow-sm shadow-[#FF5200]/20 transition-all active:scale-[0.98] disabled:opacity-70 cursor-pointer"
+        >
+          {isLoading ? <Loader2 className="animate-spin" size={20} /> : <>Open My Passbook <ArrowRight size={17} /></>}
         </button>
+
+        <p className="mt-5 pt-4 border-t border-[#ECEEF2] text-center text-xs font-semibold text-[#686B78]">
+          Are you an agent?{' '}
+          <Link href="/auth/admin/login" className="font-bold text-[#FF5200] hover:underline">
+            Agent sign in
+          </Link>
+        </p>
       </form>
     </Screen>
   );

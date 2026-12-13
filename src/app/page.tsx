@@ -1,53 +1,156 @@
 'use client';
 
 import Link from 'next/link';
+import {
+  ArrowRight,
+  CheckCircle2,
+  FileText,
+  Layers,
+  MessageCircle,
+  ShieldCheck,
+  Smartphone,
+  Users,
+} from 'lucide-react';
+import { ChitFlowLogo } from '@/components/brand/ChitFlowLogo';
 
 export default function LandingPage() {
   return (
-    <main className="min-h-dvh bg-[#eef3fb] px-3 py-3 sm:px-5 sm:py-5">
-      <div className="mx-auto flex min-h-[calc(100dvh-1.5rem)] max-w-6xl flex-col gap-3 sm:min-h-[calc(100dvh-2.5rem)] sm:gap-4 lg:grid lg:grid-cols-2">
-        <section className="flex flex-1 flex-col justify-between rounded-[28px] bg-black px-6 py-7 text-white sm:px-8 lg:px-12 lg:py-10">
-          <p className="text-lg font-semibold">ChitFlow</p>
-          <div>
-            <p className="text-sm font-medium text-blue-300">I run the group</p>
-            <h1 className="mt-2 text-4xl font-semibold tracking-tight sm:text-5xl">Agent</h1>
-            <p className="mt-3 max-w-sm text-base leading-relaxed text-white/75">
-              Groups, members, payments, and the schedule.
-            </p>
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-              <Link
-                href="/auth/admin/login"
-                className="flex h-12 items-center justify-center rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white"
+    <main className="min-h-dvh bg-[#F4F5F7] text-[#181A20] flex flex-col">
+      {/* Clean Pure White Top Bar */}
+      <header className="sticky top-0 z-30 bg-white border-b border-[#ECEEF2]">
+        <div className="mx-auto max-w-5xl px-4 h-16 flex items-center justify-between gap-3">
+          <ChitFlowLogo size={36} subtitle="Chit Fund Ledger" />
+
+          <div className="flex items-center gap-2">
+            <Link
+              href="/auth/member/login"
+              className="h-9 px-3.5 rounded-full bg-[#F4F5F7] text-[#181A20] text-xs font-bold flex items-center justify-center hover:bg-[#EAECEF] transition-colors"
+            >
+              Member
+            </Link>
+            <Link
+              href="/auth/admin/login"
+              className="h-9 px-4 rounded-full bg-[#FF5200] text-white text-xs font-bold flex items-center justify-center shadow-xs shadow-[#FF5200]/20 hover:bg-[#E64A00] transition-colors"
+            >
+              Agent Login
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 sm:py-8 space-y-4 sm:space-y-5">
+        {/* Clean White Welcome Card */}
+        <section className="rounded-[24px] bg-white border border-[#ECEEF2] px-5 py-6 sm:px-8 sm:py-8 shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF3EC] border border-[#FFD9C4] px-3 py-1 text-[11px] font-extrabold text-[#FF5200]">
+            Simple &amp; Clear Chit Management
+          </span>
+
+          <h1 className="mt-3.5 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#181A20] leading-tight max-w-2xl">
+            Every chit payment, receipt &amp; schedule in one clean place.
+          </h1>
+
+          <p className="mt-2.5 text-sm sm:text-base text-[#686B78] leading-relaxed max-w-xl">
+            Members check their passbook with just a mobile number. Agents manage collections, arrears, winners, and WhatsApp reminders effortlessly.
+          </p>
+
+          <div className="mt-5 flex flex-wrap gap-2">
+            {[
+              { icon: CheckCircle2, label: 'Live Due Status' },
+              { icon: MessageCircle, label: 'WhatsApp Alerts' },
+              { icon: FileText, label: 'PDF Passbook' },
+            ].map((item) => (
+              <span
+                key={item.label}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#F8F9FB] border border-[#ECEEF2] px-3 py-1.5 text-xs font-semibold text-[#181A20]"
               >
-                Sign in
-              </Link>
+                <item.icon size={13} className="text-[#FF5200]" />
+                {item.label}
+              </span>
+            ))}
+          </div>
+        </section>
+
+        {/* Clean Two-Card Portal Chooser */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Member Card */}
+          <div className="bg-white rounded-[24px] border border-[#ECEEF2] p-5 sm:p-7 shadow-[0_2px_10px_rgba(17,24,39,0.03)] flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="w-11 h-11 rounded-2xl bg-[#FFF3EC] text-[#FF5200] flex items-center justify-center">
+                  <Smartphone size={20} />
+                </div>
+                <span className="text-[11px] font-bold text-[#686B78] bg-[#F4F5F7] px-3 py-1 rounded-full">
+                  No password needed
+                </span>
+              </div>
+
+              <h2 className="mt-4 text-xl sm:text-2xl font-extrabold tracking-tight text-[#181A20]">
+                Member Passbook
+              </h2>
+              <p className="mt-1.5 text-sm text-[#686B78] leading-relaxed">
+                Check monthly dues, paid history, auction lifts, and contact your agent using your registered mobile number.
+              </p>
+            </div>
+
+            <div className="mt-6">
               <Link
-                href="/auth/admin/register"
-                className="flex h-12 items-center justify-center rounded-xl border border-white/25 px-6 text-sm font-semibold text-white"
+                href="/auth/member/login"
+                className="w-full h-12 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm shadow-[#FF5200]/20 transition-all active:scale-[0.98]"
               >
-                Create account
+                Member Sign In
+                <ArrowRight size={17} />
               </Link>
             </div>
           </div>
-          <p className="text-sm text-white/45">For the organizer</p>
+
+          {/* Agent Card */}
+          <div className="bg-white rounded-[24px] border border-[#ECEEF2] p-5 sm:p-7 shadow-[0_2px_10px_rgba(17,24,39,0.03)] flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="w-11 h-11 rounded-2xl bg-[#FFF3EC] text-[#FF5200] flex items-center justify-center">
+                  <Layers size={20} />
+                </div>
+                <span className="text-[11px] font-bold text-[#686B78] bg-[#F4F5F7] px-3 py-1 rounded-full">
+                  For Organizers
+                </span>
+              </div>
+
+              <h2 className="mt-4 text-xl sm:text-2xl font-extrabold tracking-tight text-[#181A20]">
+                Agent Console
+              </h2>
+              <p className="mt-1.5 text-sm text-[#686B78] leading-relaxed">
+                Create chit groups, track monthly payments, handle arrears automatically, declare winners, and download PDFs.
+              </p>
+            </div>
+
+            <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
+              <Link
+                href="/auth/admin/login"
+                className="flex-1 h-12 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm shadow-[#FF5200]/20 transition-all active:scale-[0.98]"
+              >
+                Agent Sign In
+                <ArrowRight size={17} />
+              </Link>
+              <Link
+                href="/auth/admin/register"
+                className="sm:w-auto h-12 px-5 rounded-2xl border border-[#E2E5EC] bg-white hover:bg-[#F8F9FB] text-[#181A20] font-bold text-sm flex items-center justify-center transition-all active:scale-[0.98]"
+              >
+                Create Account
+              </Link>
+            </div>
+          </div>
         </section>
 
-        <section className="flex flex-1 flex-col justify-between rounded-[28px] bg-white px-6 py-7 text-black shadow-sm ring-1 ring-blue-100 sm:px-8 lg:px-12 lg:py-10">
-          <p className="text-lg font-semibold text-blue-600">Member</p>
-          <div>
-            <p className="text-sm font-medium text-slate-500">I am in a group</p>
-            <h2 className="mt-2 text-4xl font-semibold tracking-tight sm:text-5xl">Your chit</h2>
-            <p className="mt-3 max-w-sm text-base leading-relaxed text-slate-600">
-              Dues, receipts, and the schedule, using the mobile number your agent saved.
-            </p>
-            <Link
-              href="/auth/member/login"
-              className="mt-6 flex h-12 items-center justify-center rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white sm:w-fit"
-            >
-              Member sign in
-            </Link>
+        {/* Clean Footer Strip */}
+        <section className="rounded-2xl bg-white border border-[#ECEEF2] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-[#686B78]">
+          <div className="flex items-center gap-2">
+            <ShieldCheck size={15} className="text-[#FF5200]" />
+            <span>Private group ledger &amp; automated installment tracking</span>
           </div>
-          <p className="text-sm text-slate-400">Added by your agent</p>
+          <div className="flex items-center gap-2">
+            <Users size={15} className="text-[#FF5200]" />
+            <span>Built for clear mobile &amp; desktop access</span>
+          </div>
         </section>
       </div>
     </main>

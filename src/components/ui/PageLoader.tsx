@@ -18,15 +18,12 @@ export function PageLoader({ label = 'Loading…', className, fullScreen = true 
         className
       )}
     >
-      <div className="text-center space-y-4 px-6">
-        <div className="relative w-14 h-14 mx-auto">
-          <div className="absolute inset-0 rounded-2xl gradient-blue opacity-20 animate-pulse" />
-          <div className="relative w-14 h-14 rounded-2xl gradient-blue flex items-center justify-center text-white font-black text-xl shadow-lg shadow-blue-500/25">
-            C
-          </div>
+      <div className="text-center space-y-3 px-6">
+        <div className="w-12 h-12 rounded-2xl bg-[#FF5200] flex items-center justify-center text-white font-extrabold text-lg mx-auto shadow-sm shadow-[#FF5200]/20">
+          C
         </div>
-        <Loader2 className="w-6 h-6 text-blue-600 animate-spin mx-auto" />
-        <p className="text-xs font-semibold text-slate-500">{label}</p>
+        <Loader2 className="w-5 h-5 text-[#FF5200] animate-spin mx-auto" />
+        <p className="text-xs font-bold text-[#686B78]">{label}</p>
       </div>
     </div>
   );

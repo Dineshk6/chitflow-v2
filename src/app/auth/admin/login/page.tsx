@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { signIn, useSession } from 'next-auth/react';
-import { Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Eye, EyeOff, Loader2, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { Screen, inputClass } from '@/components/public/Screen';
 
@@ -63,19 +63,21 @@ export default function AgentLoginPage() {
   return (
     <Screen
       kicker="Agent"
-      headline="Run the group."
-      detail="Sign in with your email or mobile number."
+      headline="Manage every group clearly."
+      detail="Sign in with your email or 10-digit mobile number to open your workspace."
     >
       <form onSubmit={handleLogin}>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Agent sign in</h1>
-        <p className="mt-1 text-sm text-slate-600">Email or mobile, then your password.</p>
+        <h1 className="text-2xl font-extrabold tracking-tight text-[#181A20]">Agent sign in</h1>
+        <p className="mt-1 text-sm text-[#686B78]">Enter your email or mobile and password.</p>
 
         {errors.general && (
-          <p className="mt-5 rounded-2xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">{errors.general}</p>
+          <p className="mt-4 rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm font-semibold text-rose-700">
+            {errors.general}
+          </p>
         )}
 
-        <label className="mt-4 block">
-          <span className="text-sm font-semibold text-slate-800">Email or mobile</span>
+        <label className="mt-5 block">
+          <span className="text-xs font-bold text-[#181A20]">Email or mobile</span>
           <input
             type="text"
             inputMode="email"
@@ -85,15 +87,20 @@ export default function AgentLoginPage() {
               setIdentifier(e.target.value);
               if (errors.identifier) setErrors({ ...errors, identifier: '' });
             }}
-            placeholder="you@email.com"
-            className={`${inputClass} mt-2`}
+            placeholder="you@email.com or 9876543210"
+            className={`${inputClass} mt-1.5`}
           />
-          {errors.identifier && <span className="mt-2 block text-sm font-medium text-rose-600">{errors.identifier}</span>}
+          {errors.identifier && <span className="mt-1.5 block text-xs font-semibold text-rose-600">{errors.identifier}</span>}
         </label>
 
         <label className="mt-4 block">
-          <span className="text-sm font-semibold text-slate-800">Password</span>
-          <span className="relative mt-2 block">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#181A20]">Password</span>
+            <Link href="/auth/forgot-password" className="text-xs font-bold text-[#FF5200] hover:underline">
+              Forgot?
+            </Link>
+          </div>
+          <span className="relative mt-1.5 block">
             <input
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
@@ -102,30 +109,38 @@ export default function AgentLoginPage() {
                 setPassword(e.target.value);
                 if (errors.password) setErrors({ ...errors, password: '' });
               }}
-              placeholder="Password"
-              className={`${inputClass} pr-10`}
+              placeholder="Enter password"
+              className={`${inputClass} pr-11`}
             />
             <button
               type="button"
               aria-label={showPassword ? 'Hide password' : 'Show password'}
               onClick={() => setShowPassword((v) => !v)}
-              className="absolute right-0.5 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center text-slate-500"
+              className="absolute right-1.5 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-xl text-slate-400 hover:text-slate-700"
             >
               {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
           </span>
-          {errors.password && <span className="mt-2 block text-sm font-medium text-rose-600">{errors.password}</span>}
+          {errors.password && <span className="mt-1.5 block text-xs font-semibold text-rose-600">{errors.password}</span>}
         </label>
 
-        <div className="mt-5 space-y-3">
-          <button type="submit" disabled={isLoading} className="flex h-10 w-full items-center justify-center rounded-lg bg-blue-600 text-sm font-semibold text-white disabled:opacity-70">
-            {isLoading ? <Loader2 className="animate-spin" size={20} /> : 'Continue'}
+        <div className="mt-6 space-y-3.5">
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-sm font-bold text-white shadow-sm shadow-[#FF5200]/20 transition-all active:scale-[0.98] disabled:opacity-70 cursor-pointer"
+          >
+            {isLoading ? <Loader2 className="animate-spin" size={20} /> : <>Continue <ArrowRight size={17} /></>}
           </button>
-          <p className="text-center text-sm text-slate-500">
-            <Link href="/auth/admin/register" className="font-semibold text-slate-900">Create an account</Link>
-            <span className="mx-2">·</span>
-            <Link href="/auth/member/login" className="font-semibold text-slate-900">Member sign in</Link>
-          </p>
+
+          <div className="pt-3 border-t border-[#ECEEF2] flex items-center justify-between text-xs font-semibold text-[#686B78]">
+            <Link href="/auth/admin/register" className="font-bold text-[#FF5200] hover:underline">
+              Create agent account
+            </Link>
+            <Link href="/auth/member/login" className="font-bold text-[#181A20] hover:underline">
+              Member sign in →
+            </Link>
+          </div>
         </div>
       </form>
     </Screen>

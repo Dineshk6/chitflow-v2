@@ -53,6 +53,7 @@ export const authOptions: NextAuthOptions = {
           email: user.email,
           role: user.role,
           phone: user.phone || user.mobile || null,
+          upiId: user.upiId || null,
         };
       }
     })
@@ -63,10 +64,12 @@ export const authOptions: NextAuthOptions = {
         token.role = (user as any).role;
         token.id = user.id;
         token.phone = (user as any).phone;
+        token.upiId = (user as any).upiId;
       }
       if (trigger === "update" && session) {
         if (session.name) token.name = session.name;
         if (session.phone) token.phone = session.phone;
+        if (session.upiId !== undefined) token.upiId = session.upiId;
       }
       return token;
     },
@@ -75,6 +78,7 @@ export const authOptions: NextAuthOptions = {
         (session.user as any).role = token.role;
         (session.user as any).id = token.id;
         (session.user as any).phone = token.phone;
+        (session.user as any).upiId = token.upiId;
         if (token.name) session.user.name = token.name as string;
       }
       return session;

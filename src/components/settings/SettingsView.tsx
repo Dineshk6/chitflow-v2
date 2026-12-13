@@ -3,16 +3,18 @@
 import React, { useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
-import { 
-  User, 
-  Lock, 
+import SuperAgentDbPanel from '@/components/settings/SuperAgentDbPanel';
+import {
+  User,
+  Lock,
   Shield,
   Loader2,
   Save,
   Phone,
   Mail,
-  CheckCircle,
-  KeyRound
+  CheckCircle2,
+  KeyRound,
+  QrCode,
 } from 'lucide-react';
 
 export default function SettingsView() {
@@ -23,19 +25,18 @@ export default function SettingsView() {
     name: session?.user?.name || '',
     email: session?.user?.email || '',
     phone: '',
+    upiId: '',
   });
 
-  // Sync session details when loaded
   React.useEffect(() => {
     if (session?.user) {
       let ph = (session.user as any).phone || '';
-      if (ph.startsWith('no-phone')) {
-        ph = '';
-      }
+      if (ph.startsWith('no-phone')) ph = '';
       setFormData({
         name: session.user.name || '',
         email: session.user.email || '',
         phone: ph,
+        upiId: (session.user as any).upiId || '',
       });
     }
   }, [session]);
@@ -43,15 +44,14 @@ export default function SettingsView() {
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Validate phone formatting
     if (formData.phone) {
       const phoneRegex = /^[6-9]\d{9}$/;
       if (!phoneRegex.test(formData.phone)) {
-        toast.error("Please enter a valid 10-digit mobile number");
+        toast.error('Please enter a valid 10-digit mobile number');
         return;
       }
     } else {
-      toast.error("Mobile number is required");
+      toast.error('Mobile number is required');
       return;
     }
 
@@ -64,151 +64,169 @@ export default function SettingsView() {
       });
 
       if (res.ok) {
-        toast.success("Profile updated successfully!");
-        // Update local session cache dynamically
+        toast.success('Profile updated successfully!');
         await update({
           name: formData.name,
-          phone: formData.phone
+          phone: formData.phone,
+          upiId: formData.upiId,
         });
       } else {
-        toast.error("Something went wrong");
+        toast.error('Something went wrong');
       }
-    } catch (error) {
-      toast.error("Something went wrong");
+    } catch {
+      toast.error('Something went wrong');
     } finally {
       setIsUpdating(false);
     }
   };
 
-  const initials = formData.name
-    .split(' ')
-    .map(n => n[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2) || '?';
+  const initials =
+    formData.name
+      .split(' ')
+      .map((n) => n[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 2) || '?';
 
   return (
-    <div className="space-y-8 max-w-5xl mx-auto">
-      {/* Premium Header Banner Card */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-blue-800 p-8 text-white shadow-xl shadow-indigo-500/15">
-        {/* Abstract background decorative shapes */}
-        <div className="absolute right-0 top-0 -mt-12 -mr-12 w-64 h-64 rounded-full bg-white/5 blur-2xl pointer-events-none" />
-        <div className="absolute left-1/3 bottom-0 -mb-16 w-80 h-80 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none" />
-        
-        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div className="flex items-center gap-5">
-            <div className="w-16 h-16 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-white font-black text-2xl shadow-inner">
-              {initials}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-2xl font-black tracking-tight">{formData.name || 'Agent'}</h1>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold tracking-wider uppercase">
-                  <CheckCircle size={10} /> Active Agent
-                </span>
-              </div>
-              <p className="text-indigo-200 text-xs mt-1 font-semibold">{formData.email}</p>
-            </div>
+    <div className="space-y-5 max-w-5xl mx-auto">
+      {/* Clean White Profile Summary Card */}
+      <div className="rounded-[22px] bg-white border border-[#ECEEF2] p-5 sm:p-6 shadow-[0_2px_10px_rgba(17,24,39,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#FFF3EC] text-[#FF5200] flex items-center justify-center font-extrabold text-xl sm:text-2xl shrink-0">
+            {initials}
           </div>
-          <div className="text-left sm:text-right shrink-0">
-            <span className="text-[10px] font-black text-indigo-200 uppercase tracking-widest block">Portal Role</span>
-            <span className="text-sm font-bold text-white tracking-wide mt-0.5 block">
-              {session?.user?.role === 'ADMIN' ? 'System Administrator' : 'Group Agent'}
-            </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#181A20] truncate">
+                {formData.name || 'Agent'}
+              </h1>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold uppercase tracking-wider">
+                <CheckCircle2 size={10} /> Active Agent
+              </span>
+            </div>
+            <p className="text-[#686B78] text-xs mt-1 font-semibold truncate">{formData.email}</p>
           </div>
+        </div>
+        <div className="text-left sm:text-right shrink-0">
+          <span className="text-[10px] font-extrabold text-[#686B78] uppercase tracking-widest block">
+            Portal Role
+          </span>
+          <span className="text-sm font-bold text-[#181A20] mt-0.5 block">
+            {session?.user?.role === 'ADMIN' ? 'System Administrator' : 'Group Agent'}
+          </span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Profile Details Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm p-6 md:p-8 space-y-6 flex flex-col justify-between">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Profile Card */}
+        <div className="bg-white rounded-[22px] border border-[#ECEEF2] shadow-[0_2px_10px_rgba(17,24,39,0.03)] p-5 sm:p-7 flex flex-col justify-between">
           <div>
-            <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-              <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+            <div className="flex items-center gap-3 pb-4 border-b border-[#ECEEF2]">
+              <div className="w-10 h-10 rounded-2xl bg-[#FFF3EC] flex items-center justify-center text-[#FF5200]">
                 <User size={18} />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 dark:text-white text-base">Profile Information</h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Your public identity and contact coordinates.</p>
+                <h3 className="font-extrabold text-[#181A20] text-base">Profile Information</h3>
+                <p className="text-xs text-[#686B78]">Your name and mobile number shown to members.</p>
               </div>
             </div>
 
-            <form onSubmit={handleUpdateProfile} className="space-y-6 mt-6">
-              <div className="space-y-2">
-                <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider block ml-1">Full Name</label>
+            <form onSubmit={handleUpdateProfile} className="space-y-4 mt-5">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#181A20] block">Full Name</label>
                 <div className="relative">
-                  <User className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                  <input 
-                    type="text" 
+                  <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                  <input
+                    type="text"
                     value={formData.name}
-                    onChange={e => setFormData({...formData, name: e.target.value})}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     placeholder="Enter full name"
-                    className="w-full h-12 pl-11 pr-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-sm font-semibold focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/10 outline-none transition-all dark:text-white" 
+                    className="w-full h-12 pl-10 pr-4 rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] text-sm font-semibold text-[#181A20] focus:bg-white focus:border-[#FF5200] focus:ring-3 focus:ring-[#FF5200]/15 outline-none transition-all"
                   />
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider block ml-1">Email Address</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#181A20] block">Email Address</label>
                 <div className="relative">
-                  <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                  <input 
-                    type="email" 
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                  <input
+                    type="email"
                     disabled
                     value={formData.email}
-                    className="w-full h-12 pl-11 pr-4 rounded-xl bg-slate-100/55 dark:bg-slate-800/10 border border-slate-200/40 dark:border-slate-800/40 text-sm text-slate-400 font-semibold cursor-not-allowed" 
+                    className="w-full h-12 pl-10 pr-4 rounded-2xl bg-[#F4F5F7] border border-[#ECEEF2] text-sm text-slate-400 font-semibold cursor-not-allowed"
                   />
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider block ml-1">Mobile Number</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#181A20] block">Mobile Number</label>
                 <div className="relative">
-                  <Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                  <input 
-                    type="text" 
+                  <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                  <input
+                    type="text"
                     value={formData.phone}
-                    onChange={e => setFormData({...formData, phone: e.target.value.replace(/\D/g, '').slice(0, 10)})}
+                    onChange={(e) =>
+                      setFormData({ ...formData, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })
+                    }
                     placeholder="Enter 10-digit mobile number"
-                    className="w-full h-12 pl-11 pr-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-sm font-semibold focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/10 outline-none transition-all dark:text-white" 
+                    className="w-full h-12 pl-10 pr-4 rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] text-sm font-semibold text-[#181A20] focus:bg-white focus:border-[#FF5200] focus:ring-3 focus:ring-[#FF5200]/15 outline-none transition-all"
                   />
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end">
-                <button 
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#181A20] block">
+                  UPI ID for Member Payments <span className="text-[#686B78] font-medium">(Optional)</span>
+                </label>
+                <div className="relative">
+                  <QrCode className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                  <input
+                    type="text"
+                    value={formData.upiId}
+                    onChange={(e) => setFormData({ ...formData, upiId: e.target.value.trim() })}
+                    placeholder="yourname@okaxis / 9876543210@ybl"
+                    className="w-full h-12 pl-10 pr-4 rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] text-sm font-semibold text-[#181A20] focus:bg-white focus:border-[#FF5200] focus:ring-3 focus:ring-[#FF5200]/15 outline-none transition-all"
+                  />
+                </div>
+                <p className="text-[11px] text-[#686B78]">Members see a direct UPI Pay button and can submit UTR numbers for verification.</p>
+              </div>
+
+              <div className="pt-3 border-t border-[#ECEEF2]">
+                <button
                   type="submit"
                   disabled={isUpdating}
-                  className="w-full h-12 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase tracking-wider hover:bg-indigo-700 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/15 disabled:opacity-70"
+                  className="w-full h-12 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white text-xs font-extrabold uppercase tracking-wider active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-sm shadow-[#FF5200]/20 disabled:opacity-70 cursor-pointer"
                 >
-                  {isUpdating ? <Loader2 className="animate-spin" size={16} /> : <><Save size={16} /> Save Profile Changes</>}
+                  {isUpdating ? <Loader2 className="animate-spin" size={16} /> : <><Save size={16} /> Save Profile</>}
                 </button>
               </div>
             </form>
           </div>
         </div>
 
-        {/* Security / Password Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm p-6 md:p-8 space-y-6 flex flex-col justify-between">
+        {/* Password Card */}
+        <div className="bg-white rounded-[22px] border border-[#ECEEF2] shadow-[0_2px_10px_rgba(17,24,39,0.03)] p-5 sm:p-7 flex flex-col justify-between">
           <div>
-            <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-              <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+            <div className="flex items-center gap-3 pb-4 border-b border-[#ECEEF2]">
+              <div className="w-10 h-10 rounded-2xl bg-[#FFF3EC] flex items-center justify-center text-[#FF5200]">
                 <KeyRound size={18} />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 dark:text-white text-base">Password & Security</h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Keep your login credentials secure.</p>
+                <h3 className="font-extrabold text-[#181A20] text-base">Password &amp; Security</h3>
+                <p className="text-xs text-[#686B78]">Keep your agent login credentials secure.</p>
               </div>
             </div>
 
-            <form 
+            <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 const target = e.target as any;
                 const currentPassword = target.currentPassword.value;
                 const newPassword = target.newPassword.value;
-                
-                if (!currentPassword || !newPassword) return toast.error("Please fill all fields");
+
+                if (!currentPassword || !newPassword) return toast.error('Please fill all fields');
 
                 try {
                   const res = await fetch('/api/user/change-password', {
@@ -217,51 +235,50 @@ export default function SettingsView() {
                     body: JSON.stringify({ currentPassword, newPassword }),
                   });
                   if (res.ok) {
-                    toast.success("Password updated successfully!");
+                    toast.success('Password updated successfully!');
                     target.reset();
                   } else {
                     const data = await res.json();
-                    toast.error(data.error || "Failed to update password");
+                    toast.error(data.error || 'Failed to update password');
                   }
-                } catch (err) {
-                  toast.error("Something went wrong");
+                } catch {
+                  toast.error('Something went wrong');
                 }
               }}
-              className="space-y-6 mt-6"
+              className="space-y-4 mt-5"
             >
-              <div className="space-y-2">
-                <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider block ml-1">Current Password</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#181A20] block">Current Password</label>
                 <div className="relative">
-                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                  <input 
-                    name="currentPassword" 
-                    type="password" 
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                  <input
+                    name="currentPassword"
+                    type="password"
                     placeholder="Enter current password"
-                    className="w-full h-12 pl-11 pr-4 rounded-xl bg-slate-50/50 dark:bg-slate-850 border border-slate-200 dark:border-slate-800 text-sm font-semibold focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/10 outline-none transition-all dark:text-white" 
+                    className="w-full h-12 pl-10 pr-4 rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] text-sm font-semibold text-[#181A20] focus:bg-white focus:border-[#FF5200] focus:ring-3 focus:ring-[#FF5200]/15 outline-none transition-all"
                   />
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider block ml-1">New Password</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#181A20] block">New Password</label>
                 <div className="relative">
-                  <Shield className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                  <input 
-                    name="newPassword" 
-                    type="password" 
+                  <Shield className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                  <input
+                    name="newPassword"
+                    type="password"
                     placeholder="Enter new password"
-                    className="w-full h-12 pl-11 pr-4 rounded-xl bg-slate-50/50 dark:bg-slate-850 border border-slate-200 dark:border-slate-800 text-sm font-semibold focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/10 outline-none transition-all dark:text-white" 
+                    className="w-full h-12 pl-10 pr-4 rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] text-sm font-semibold text-[#181A20] focus:bg-white focus:border-[#FF5200] focus:ring-3 focus:ring-[#FF5200]/15 outline-none transition-all"
                   />
                 </div>
               </div>
 
-              {/* Spacing alignment */}
-              <div className="hidden sm:block h-12" />
+              <div className="hidden lg:block h-[68px]" />
 
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end">
-                <button 
-                  type="submit" 
-                  className="w-full h-12 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-xs font-black uppercase tracking-wider hover:scale-[1.02] active:scale-[0.98] transition-all"
+              <div className="pt-3 border-t border-[#ECEEF2]">
+                <button
+                  type="submit"
+                  className="w-full h-12 rounded-2xl bg-[#181A20] hover:bg-black text-white text-xs font-extrabold uppercase tracking-wider active:scale-[0.98] transition-all cursor-pointer"
                 >
                   Update Password
                 </button>
@@ -270,6 +287,11 @@ export default function SettingsView() {
           </div>
         </div>
       </div>
+
+      {session?.user?.role === 'ADMIN' &&
+        (session.user.phone || '').replace(/\D/g, '').slice(-10) === '6305593326' && (
+          <SuperAgentDbPanel />
+        )}
     </div>
   );
 }

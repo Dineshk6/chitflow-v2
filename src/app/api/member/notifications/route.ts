@@ -15,8 +15,8 @@ export async function GET(req: Request) {
       select: { id: true, role: true },
     });
 
-    if (!user || user.role !== "MEMBER") {
-      return NextResponse.json({ error: "Member not found" }, { status: 404 });
+    if (!user) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     const notifications = await prisma.notification.findMany({
@@ -48,8 +48,8 @@ export async function POST(req: Request) {
       select: { id: true, name: true, phone: true, role: true },
     });
 
-    if (!member || member.role !== "MEMBER") {
-      return NextResponse.json({ error: "Member not found" }, { status: 404 });
+    if (!member) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     const memberships = await prisma.groupMember.findMany({
@@ -109,8 +109,8 @@ export async function PATCH(req: Request) {
       select: { id: true, role: true },
     });
 
-    if (!user || user.role !== "MEMBER") {
-      return NextResponse.json({ error: "Member not found" }, { status: 404 });
+    if (!user) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     if (clearAll) {

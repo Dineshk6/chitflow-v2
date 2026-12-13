@@ -29,14 +29,22 @@ export async function GET() {
       where: { groupId: { in: adminGroupIds } }
     });
 
-    // Calculate total revenue from this admin's groups only
-    const payments = await prisma.payment.aggregate({
-      _sum: { amount: true },
+    // Calculate actual cash revenue from this admin's groups only (counts full + partial cash paid)
+    const adminPayments = await prisma.payment.findMany({
       where: {
-        status: "PAID",
         groupId: { in: adminGroupIds }
+      },
+      select: {
+        status: true,
+        amount: true,
+        paidAmount: true
       }
     });
+
+    const totalRevenue = adminPayments.reduce((sum, p) => {
+      if (p.paidAmount != null) return sum + p.paidAmount;
+      return sum + (p.status === "PAID" ? (p.amount || 0) : 0);
+    }, 0);
 
     // Get recent groups for this admin only (last 5)
     const recentGroups = await prisma.chitGroup.findMany({
@@ -50,12 +58,8 @@ export async function GET() {
       totalGroups,
       activeGroups,
       totalMembers,
-      totalRevenue: payments._sum.amount || 0,
-      recentGroups,
-      growth: {
-        revenue: "+12.5%",
-        members: "+8.2%"
-      }
+      totalRevenue,
+      recentGroups
     });
   } catch (error) {
     console.error("Stats fetch error:", error);

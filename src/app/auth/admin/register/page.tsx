@@ -4,9 +4,26 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { signIn } from 'next-auth/react';
-import { Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Eye, EyeOff, Loader2, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { Screen, inputClass } from '@/components/public/Screen';
+
+type FieldProps = {
+  id: string;
+  label: string;
+  error?: string;
+  children: ReactNode;
+};
+
+function Field({ id, label, error, children }: FieldProps) {
+  return (
+    <label htmlFor={id} className="block">
+      <span className="text-xs font-bold text-[#181A20]">{label}</span>
+      <div className="mt-1.5">{children}</div>
+      {error && <span className="mt-1 block text-xs font-semibold text-rose-600">{error}</span>}
+    </label>
+  );
+}
 
 export default function AgentRegisterPage() {
   const router = useRouter();
@@ -25,7 +42,7 @@ export default function AgentRegisterPage() {
 
   const set = (key: string, val: string) => {
     setFormData((p) => ({ ...p, [key]: val }));
-    if (errors[key]) setErrors((p) => ({ ...p, [key]: '' }));
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: '' } : prev));
   };
 
   const handleRegister = async (e: FormEvent) => {
@@ -66,11 +83,13 @@ export default function AgentRegisterPage() {
         setErrors({ general: data.error || 'Something went wrong' });
         toast.error(data.error || 'Something went wrong');
       } else {
+        localStorage.removeItem('memberSession');
         localStorage.setItem('userRole', 'admin');
-        toast.success('Account created successfully!');
+        toast.success(data.message || 'Account created successfully!');
         const result = await signIn('credentials', {
-          identifier: formData.email,
+          identifier: formData.email.trim().toLowerCase(),
           password: formData.password,
+          expectedRole: 'ADMIN',
           redirect: false,
         });
         router.push(result?.ok ? '/admin/dashboard' : '/auth/admin/login');
@@ -83,40 +102,27 @@ export default function AgentRegisterPage() {
     }
   };
 
-  const Field = ({
-    id,
-    label,
-    children,
-  }: {
-    id: string;
-    label: string;
-    children: ReactNode;
-  }) => (
-    <label className="block">
-      <span className="text-sm font-semibold text-slate-800">{label}</span>
-      <div className="mt-1">{children}</div>
-      {errors[id] && <span className="mt-1.5 block text-sm font-medium text-rose-600">{errors[id]}</span>}
-    </label>
-  );
-
   return (
     <Screen
-      kicker="New agent"
-      headline="Create your account."
-      detail="You will need the access code from the person who set ChitFlow up."
+      kicker="New Agent"
+      headline="Create your agent workspace."
+      detail="Launch groups, add members by mobile number, and keep monthly payments clear."
     >
       <form onSubmit={handleRegister}>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Create an account</h1>
-        <p className="mt-1 text-sm text-slate-600">For the person who runs the chit group.</p>
+        <h1 className="text-2xl font-extrabold tracking-tight text-[#181A20]">Create an account</h1>
+        <p className="mt-1 text-sm text-[#686B78]">For the organizer running the chit group.</p>
 
         {errors.general && (
-          <p className="mt-5 rounded-2xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">{errors.general}</p>
+          <p className="mt-4 rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm font-semibold text-rose-700">
+            {errors.general}
+          </p>
         )}
 
-        <div className="mt-4 space-y-3">
+        <div className="mt-5 space-y-3.5">
           <div className="grid grid-cols-2 gap-3">
-            <Field id="firstName" label="First name">
+            <Field id="firstName" label="First name" error={errors.firstName}>
               <input
+                id="firstName"
                 type="text"
                 autoComplete="given-name"
                 value={formData.firstName}
@@ -125,8 +131,9 @@ export default function AgentRegisterPage() {
                 className={inputClass}
               />
             </Field>
-            <Field id="lastName" label="Last name">
+            <Field id="lastName" label="Last name" error={errors.lastName}>
               <input
+                id="lastName"
                 type="text"
                 autoComplete="family-name"
                 value={formData.lastName}
@@ -137,8 +144,9 @@ export default function AgentRegisterPage() {
             </Field>
           </div>
 
-          <Field id="businessName" label="Business name">
+          <Field id="businessName" label="Business name" error={errors.businessName}>
             <input
+              id="businessName"
               type="text"
               autoComplete="organization"
               value={formData.businessName}
@@ -148,8 +156,9 @@ export default function AgentRegisterPage() {
             />
           </Field>
 
-          <Field id="email" label="Email">
+          <Field id="email" label="Email" error={errors.email}>
             <input
+              id="email"
               type="email"
               inputMode="email"
               autoComplete="email"
@@ -160,8 +169,9 @@ export default function AgentRegisterPage() {
             />
           </Field>
 
-          <Field id="phone" label="Mobile number">
+          <Field id="phone" label="Mobile number" error={errors.phone}>
             <input
+              id="phone"
               type="tel"
               inputMode="numeric"
               autoComplete="tel"
@@ -173,50 +183,54 @@ export default function AgentRegisterPage() {
             />
           </Field>
 
-          <Field id="password" label="Password">
+          <Field id="password" label="Password" error={errors.password}>
             <span className="relative block">
               <input
+                id="password"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="new-password"
                 value={formData.password}
                 onChange={(e) => set('password', e.target.value)}
-                placeholder="Password"
-                className={`${inputClass} pr-10`}
+                placeholder="Create a strong password"
+                className={`${inputClass} pr-11`}
               />
               <button
                 type="button"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-0.5 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center text-slate-500"
+                className="absolute right-1.5 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-xl text-slate-400 hover:text-slate-700"
               >
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </span>
           </Field>
 
-          <Field id="inviteCode" label="Access code">
+          <Field id="inviteCode" label="Access code" error={errors.inviteCode}>
             <input
+              id="inviteCode"
               type="text"
               autoComplete="off"
               value={formData.inviteCode}
               onChange={(e) => set('inviteCode', e.target.value)}
-              placeholder="From the person who set this up"
+              placeholder="Invite / setup code"
               className={inputClass}
             />
           </Field>
         </div>
 
-        <div className="mt-4 space-y-3">
+        <div className="mt-6 space-y-3">
           <button
             type="submit"
             disabled={isLoading}
-            className="flex h-10 w-full items-center justify-center rounded-lg bg-blue-600 text-sm font-semibold text-white disabled:opacity-70"
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-sm font-bold text-white shadow-sm shadow-[#FF5200]/20 transition-all active:scale-[0.98] disabled:opacity-70 cursor-pointer"
           >
-            {isLoading ? <Loader2 className="animate-spin" size={20} /> : 'Create account'}
+            {isLoading ? <Loader2 className="animate-spin" size={20} /> : <>Create account <ArrowRight size={17} /></>}
           </button>
-          <p className="pb-2 text-center text-sm text-slate-500">
+          <p className="text-center text-xs font-semibold text-[#686B78]">
             Already have an account?{' '}
-            <Link href="/auth/admin/login" className="font-semibold text-slate-900">Sign in</Link>
+            <Link href="/auth/admin/login" className="font-bold text-[#FF5200] hover:underline">
+              Sign in
+            </Link>
           </p>
         </div>
       </form>

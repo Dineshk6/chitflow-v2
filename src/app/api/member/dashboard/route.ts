@@ -27,7 +27,8 @@ export async function GET(req: Request) {
             membersLimit: true,
             status: true,
             currentMonth: true,
-            admin: { select: { name: true, phone: true, mobile: true } },
+            dueDay: true,
+            admin: { select: { name: true, phone: true, mobile: true, upiId: true } },
             _count: { select: { members: true } }
           }
         }
@@ -48,7 +49,8 @@ export async function GET(req: Request) {
           membersLimit: true,
           status: true,
           currentMonth: true,
-          admin: { select: { name: true, phone: true, mobile: true } },
+          dueDay: true,
+          admin: { select: { name: true, phone: true, mobile: true, upiId: true } },
           _count: { select: { members: true } }
         }
       });
@@ -81,17 +83,39 @@ export async function GET(req: Request) {
           orderBy: { month: 'asc' } as any
         });
 
-        // Get who won which month
+        // Get auctions (wins + open auction for member requests)
         const auctions = await prisma.auction.findMany({
-          where: { groupId: membership.groupId } as any,
-          select: { month: true, winnerId: true, winnerMembershipId: true }
-        } as any);
+          where: { groupId: membership.groupId },
+          include: {
+            bids: {
+              where: { userId: memberId },
+              select: { amount: true, createdAt: true },
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+            },
+            _count: { select: { bids: true } }
+          }
+        });
 
-        const myWins = auctions
+        const openRaw = auctions.find((a) => a.status === 'OPEN');
+        const openAuction = openRaw
+          ? {
+              id: openRaw.id,
+              month: openRaw.month,
+              prizeValue: openRaw.prizeValue,
+              winningBid: openRaw.winningBid || 0,
+              bidsCount: openRaw._count?.bids || 0,
+              myBid: openRaw.bids?.[0]?.amount ?? null,
+            }
+          : null;
+
+        const closedOrWinnerAuctions = auctions.filter((a: any) => a.winnerId);
+
+        const myWins = closedOrWinnerAuctions
           .filter((a: any) => a.winnerMembershipId === membership.id || (!a.winnerMembershipId && a.winnerId === memberId))
           .map((a: any) => a.month);
 
-        const winnerIds = [...new Set(auctions.map((a: any) => a.winnerId).filter(Boolean))];
+        const winnerIds = [...new Set(closedOrWinnerAuctions.map((a: any) => a.winnerId).filter(Boolean))];
         const winnerUsers = winnerIds.length
           ? await prisma.user.findMany({
               where: { id: { in: winnerIds as string[] } },
@@ -99,7 +123,7 @@ export async function GET(req: Request) {
             })
           : [];
         const winnerName = new Map(winnerUsers.map((u) => [u.id, u.name]));
-        const lifts = auctions
+        const lifts = closedOrWinnerAuctions
           .map((a: any) => ({
             month: a.month,
             name: winnerName.get(a.winnerId) || 'Member',
@@ -109,17 +133,27 @@ export async function GET(req: Request) {
 
         const paidPayments = payments.filter((p: { status: string }) => p.status === 'PAID');
         const paidCount = new Set(paidPayments.map((p: { month: number }) => p.month)).size;
-        const totalPaid = paidPayments.reduce((sum: number, p: { amount?: number }) => sum + (p.amount || 0), 0);
+        const totalPaid = payments.reduce((sum: number, p: { status: string; amount?: number; paidAmount?: number | null }) => {
+          if (p.paidAmount != null) return sum + p.paidAmount;
+          return sum + (p.status === 'PAID' ? (p.amount || 0) : 0);
+        }, 0);
         const duration = membership.group?.duration ?? 0;
         const admin = membership.group?.admin;
         const { admin: _admin, ...group } = membership.group || {};
 
         return {
+          membershipId: membership.id,
+          ticketName: membership.customName || null,
           group,
           agent: admin
-            ? { name: admin.name, phone: admin.phone || admin.mobile || null }
+            ? {
+                name: admin.name,
+                phone: admin.phone || admin.mobile || null,
+                upiId: admin.upiId || null,
+              }
             : null,
           payments,
+          openAuction,
           myWins,
           lifts,
           paidCount,

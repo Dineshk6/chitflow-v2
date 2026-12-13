@@ -31,9 +31,9 @@ export function NavigationProgress({ children }: { children: React.ReactNode }) 
         {isNavigating && (
           <motion.div
             initial={{ width: '0%', opacity: 1 }}
-            animate={{ width: '70%', transition: { duration: 2, ease: 'easeOut' } }}
-            exit={{ width: '100%', opacity: 0, transition: { duration: 0.3 } }}
-            className="fixed top-0 left-0 h-1 bg-blue-500 z-[100]"
+            animate={{ width: '75%', transition: { duration: 1.6, ease: 'easeOut' } }}
+            exit={{ width: '100%', opacity: 0, transition: { duration: 0.25 } }}
+            className="fixed top-0 left-0 h-1 bg-[#FF5200] z-[120]"
           />
         )}
       </AnimatePresence>

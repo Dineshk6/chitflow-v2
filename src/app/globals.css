@@ -27,25 +27,25 @@
 
 @layer base {
   :root {
-    --background: 214 100% 97%;
-    --foreground: 222 47% 11%;
+    --background: 220 14% 96%;
+    --foreground: 222 24% 12%;
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card-foreground: 222 24% 12%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
-    --primary: 221 83% 53%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 214 95% 93%;
-    --secondary-foreground: 222 47% 11%;
-    --muted: 214 32% 91%;
-    --muted-foreground: 215 16% 47%;
-    --accent: 214 95% 93%;
-    --accent-foreground: 222 47% 11%;
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214 32% 88%;
-    --input: 214 32% 88%;
-    --ring: 221 83% 53%;
+    --popover-foreground: 222 24% 12%;
+    --primary: 19 100% 50%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 24 100% 96%;
+    --secondary-foreground: 19 95% 38%;
+    --muted: 220 14% 93%;
+    --muted-foreground: 224 8% 44%;
+    --accent: 24 100% 96%;
+    --accent-foreground: 19 95% 38%;
+    --destructive: 0 84% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 15% 91%;
+    --input: 220 15% 89%;
+    --ring: 19 100% 50%;
     --radius: 1rem;
   }
 }
@@ -53,77 +53,116 @@
 @layer base {
   * {
     @apply border-border;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html {
+    scroll-behavior: smooth;
   }
 
   body {
-    @apply bg-background text-foreground antialiased;
+    @apply bg-[#F4F5F7] text-[#181A20] antialiased;
+    font-family: var(--font-jakarta), var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 }
 
-/* Brand & surfaces */
+/* Swiggy Clean White + Single Orange Design Tokens */
+.gradient-brand,
+.gradient-swiggy,
 .gradient-blue {
-  @apply bg-gradient-to-br from-blue-600 to-indigo-700;
+  background: linear-gradient(135deg, #FF5200 0%, #FC8019 100%);
 }
 
 .gradient-blue-soft {
-  @apply bg-gradient-to-br from-slate-50 via-white to-blue-50;
+  @apply bg-gradient-to-br from-[#FFF8F4] via-white to-[#F4F5F7];
 }
 
-.page-mesh {
-  background-color: #f8fafc;
-  background-image:
-    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(59, 130, 246, 0.08), transparent),
-    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(99, 102, 241, 0.05), transparent);
-}
-
+.page-mesh,
 .app-shell-bg {
-  background-color: #f8fafc;
-  background-image:
-    radial-gradient(ellipse 70% 45% at 0% 0%, rgba(59, 130, 246, 0.05), transparent),
-    radial-gradient(ellipse 55% 40% at 100% 100%, rgba(99, 102, 241, 0.04), transparent);
+  background-color: #F4F5F7;
 }
 
 .portal-dark {
-  @apply min-h-screen bg-slate-900 text-slate-50;
+  @apply min-h-screen bg-[#181A20] text-white;
 }
 
 .member-portal-bg {
-  @apply min-h-screen bg-slate-100 text-slate-900;
+  @apply min-h-screen bg-[#F4F5F7] text-[#181A20];
 }
 
 .glass {
-  @apply bg-white/80 backdrop-blur-xl border border-slate-200/80 shadow-sm;
+  @apply bg-white/95 backdrop-blur-md border border-[#ECEEF2] shadow-sm;
 }
 
 .surface-card {
   background: #ffffff;
-  border-radius: 18px;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 6px 16px rgba(0, 0, 0, 0.02);
-  transition: all 0.25s ease;
+  border-radius: 20px;
+  border: 1px solid #ECEEF2;
+  box-shadow: 0 2px 10px rgba(17, 24, 39, 0.035);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .surface-card:hover {
-  border-color: #cbd5e1;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
-  transform: translateY(-1px);
+  border-color: #FFD9C4;
+  box-shadow: 0 6px 20px rgba(17, 24, 39, 0.06);
+}
+
+.app-card {
+  @apply bg-white rounded-[20px] border border-[#ECEEF2] shadow-[0_2px_10px_rgba(17,24,39,0.035)];
 }
 
 .card-hover {
-  @apply transition-all duration-300 hover:shadow-lg hover:shadow-blue-500/5 hover:-translate-y-0.5;
+  @apply transition-all duration-200 hover:shadow-md hover:-translate-y-0.5;
 }
 
 .btn-primary {
-  @apply inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-md shadow-blue-500/20 transition-all active:scale-[0.98];
+  @apply inline-flex items-center justify-center gap-2 h-11 px-5 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-bold shadow-sm shadow-[#FF5200]/20 transition-all active:scale-[0.98] cursor-pointer;
 }
 
 .btn-secondary {
-  @apply inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl bg-white text-slate-800 font-bold border border-slate-200 shadow-sm hover:border-slate-300 transition-all active:scale-[0.98];
+  @apply inline-flex items-center justify-center gap-2 h-11 px-5 rounded-2xl bg-white text-[#181A20] font-bold border border-[#E2E5EC] shadow-xs hover:bg-[#F8F9FB] transition-all active:scale-[0.98] cursor-pointer;
 }
 
 .text-gradient-blue {
-  @apply text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-indigo-600;
+  @apply text-[#FF5200];
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Swiggy Clean Pill Toast Styling */
+[data-sonner-toaster] {
+  --width: 340px !important;
+}
+
+[data-sonner-toast] {
+  background: #181A20 !important;
+  color: #FFFFFF !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 9999px !important;
+  padding: 11px 18px !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  box-shadow: 0 12px 32px rgba(17, 24, 39, 0.22) !important;
+}
+
+[data-sonner-toast][data-type="success"] [data-icon] {
+  color: #22C55E !important;
+}
+
+[data-sonner-toast][data-type="error"] [data-icon] {
+  color: #FB7185 !important;
+}
+
+[data-sonner-toast][data-type="info"] [data-icon],
+[data-sonner-toast][data-type="warning"] [data-icon] {
+  color: #FF5200 !important;
 }
 
 /* Scrollbar */
@@ -138,17 +177,17 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #cbd5e1;
+    background: #d1d5db;
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #94a3b8;
+    background: #9ca3af;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #cbd5e1 transparent;
+    scrollbar-color: #d1d5db transparent;
   }
 
   .scrollbar-hide {

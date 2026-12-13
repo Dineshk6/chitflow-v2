@@ -14,12 +14,12 @@ import {
   Loader2,
   Inbox,
   User,
-  MessageCircle,
   Megaphone,
   Trash2,
   Check,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { CustomSelect } from '@/components/ui/CustomSelect';
 
 type NotificationItem = {
   id: string;
@@ -31,7 +31,6 @@ type NotificationItem = {
 };
 
 type GroupOption = { id: string; name: string };
-
 type FilterTab = 'all' | 'unread' | 'members' | 'sent';
 
 function getNotificationBadge(type: string) {
@@ -40,43 +39,43 @@ function getNotificationBadge(type: string) {
       return {
         icon: <User size={16} />,
         label: 'Member',
-        styles: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20',
-        avatarBg: 'from-purple-500 to-indigo-500',
+        styles: 'bg-[#FFF3EC] text-[#FF5200] border-[#FFD9C4]',
+        avatarBg: 'bg-[#FFF3EC] text-[#FF5200]',
       };
     case 'success':
       return {
         icon: <CheckCircle2 size={16} />,
         label: 'Success',
-        styles: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
-        avatarBg: 'from-emerald-500 to-teal-500',
+        styles: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        avatarBg: 'bg-emerald-50 text-emerald-700',
       };
     case 'warning':
       return {
         icon: <AlertCircle size={16} />,
-        label: 'Warning',
-        styles: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
-        avatarBg: 'from-amber-500 to-orange-500',
+        label: 'Reminder',
+        styles: 'bg-amber-50 text-amber-800 border-amber-200',
+        avatarBg: 'bg-amber-50 text-amber-800',
       };
     case 'error':
       return {
         icon: <AlertCircle size={16} />,
-        label: 'Error',
-        styles: 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20',
-        avatarBg: 'from-red-500 to-rose-500',
+        label: 'Alert',
+        styles: 'bg-rose-50 text-rose-700 border-rose-200',
+        avatarBg: 'bg-rose-50 text-rose-700',
       };
     case 'auction':
       return {
         icon: <Megaphone size={16} />,
         label: 'Auction',
-        styles: 'bg-pink-500/10 text-pink-600 dark:text-pink-400 border-pink-500/20',
-        avatarBg: 'from-pink-500 to-rose-500',
+        styles: 'bg-[#FFF3EC] text-[#FF5200] border-[#FFD9C4]',
+        avatarBg: 'bg-[#FFF3EC] text-[#FF5200]',
       };
     default:
       return {
         icon: <Info size={16} />,
-        label: 'Info',
-        styles: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
-        avatarBg: 'from-blue-500 to-cyan-500',
+        label: 'Update',
+        styles: 'bg-[#F4F5F7] text-[#181A20] border-[#ECEEF2]',
+        avatarBg: 'bg-[#F4F5F7] text-[#181A20]',
       };
   }
 }
@@ -209,56 +208,44 @@ export default function NotificationsPage() {
 
   return (
     <AdminLayout>
-      <div className="space-y-6 w-full min-w-0 pb-10">
-        
-        {/* Modern Vibrant Hero Banner */}
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-blue-800 p-6 md:p-8 text-white shadow-xl shadow-indigo-500/10">
-          {/* Glowing background blob */}
-          <div className="absolute top-0 right-0 w-[300px] h-[300px] bg-white/10 rounded-full blur-[80px] -z-0" />
-          <div className="absolute bottom-0 left-10 w-[200px] h-[200px] bg-white/10 rounded-full blur-[60px] -z-0" />
+      <div className="space-y-5 w-full min-w-0">
+        {/* Clean White Header Card */}
+        <div className="rounded-[22px] bg-white border border-[#ECEEF2] p-5 sm:p-6 shadow-[0_2px_10px_rgba(17,24,39,0.03)] flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div className="space-y-1 max-w-xl">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFF3EC] text-[#FF5200] text-[11px] font-extrabold">
+              <Bell size={12} />
+              Messages Center
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#181A20]">
+              Messages &amp; Broadcasts
+            </h1>
+            <p className="text-[#686B78] text-xs sm:text-sm">
+              Send updates to any chit group and read member inquiries.
+            </p>
+          </div>
 
-          <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-            <div className="space-y-2 max-w-xl">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-white text-xs font-bold uppercase tracking-wider">
-                <Bell size={12} className="animate-pulse" />
-                Admin Communications Console
-              </div>
-              <h1 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight leading-none text-white font-sans">
-                Messages Workspace
-              </h1>
-              <p className="text-indigo-100 text-xs sm:text-sm font-medium leading-relaxed">
-                Connect with your members instantly. Dispatch targeted notifications, group alerts, and review inbox correspondence.
-              </p>
+          <div className="grid grid-cols-2 gap-2.5 w-full md:w-auto">
+            <div className="md:min-w-[115px] bg-[#F8F9FB] border border-[#ECEEF2] rounded-2xl p-3 text-center">
+              <p className="text-2xl font-extrabold text-[#181A20] tabular-nums">{unreadCount}</p>
+              <p className="text-[11px] font-bold text-[#686B78] mt-0.5">Unread</p>
             </div>
-
-            {/* Quick Stats Grid */}
-            <div className="flex flex-wrap gap-3 w-full md:w-auto">
-              <div className="flex-1 md:flex-none min-w-[100px] bg-white/10 border border-white/20 backdrop-blur-md rounded-2xl p-3 text-center transition-all hover:bg-white/15">
-                <p className="text-2xl sm:text-3xl font-black text-white">{unreadCount}</p>
-                <p className="text-[10px] font-bold uppercase text-indigo-100 tracking-wider mt-0.5">Unread</p>
-              </div>
-              <div className="flex-1 md:flex-none min-w-[100px] bg-white/10 border border-white/20 backdrop-blur-md rounded-2xl p-3 text-center transition-all hover:bg-white/15">
-                <p className="text-2xl sm:text-3xl font-black text-white">{memberMsgCount}</p>
-                <p className="text-[10px] font-bold uppercase text-indigo-100 tracking-wider mt-0.5">From Members</p>
-              </div>
+            <div className="md:min-w-[115px] bg-[#F8F9FB] border border-[#ECEEF2] rounded-2xl p-3 text-center">
+              <p className="text-2xl font-extrabold text-[#FF5200] tabular-nums">{memberMsgCount}</p>
+              <p className="text-[11px] font-bold text-[#686B78] mt-0.5">From Members</p>
             </div>
           </div>
         </div>
 
-        {/* Dashboard Panels Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-          
-          {/* Main Inbox Dashboard */}
-          <div className="lg:col-span-2 space-y-4 order-2 lg:order-1">
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm overflow-hidden">
-              
-              {/* Dynamic Filter Header */}
-              <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-900/50 space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+          {/* Main Inbox */}
+          <div className="lg:col-span-2 order-2 lg:order-1">
+            <div className="bg-white rounded-[22px] border border-[#ECEEF2] shadow-[0_2px_10px_rgba(17,24,39,0.03)] overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-[#ECEEF2] bg-[#F8F9FB] space-y-3">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                  <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-hide w-full sm:w-auto">
+                  <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide w-full sm:w-auto">
                     {(
                       [
-                        { id: 'all' as FilterTab, label: 'All Messages' },
+                        { id: 'all' as FilterTab, label: 'All' },
                         { id: 'unread' as FilterTab, label: 'Unread' },
                         { id: 'members' as FilterTab, label: 'Members' },
                         { id: 'sent' as FilterTab, label: 'Sent Alerts' },
@@ -271,10 +258,10 @@ export default function NotificationsPage() {
                           type="button"
                           onClick={() => setFilter(tab.id)}
                           className={cn(
-                            'relative px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0',
+                            'h-9 px-3.5 rounded-full text-xs font-extrabold transition-all whitespace-nowrap shrink-0 cursor-pointer border',
                             isActive
-                              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/10'
-                              : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500'
+                              ? 'bg-[#FF5200] text-white border-[#FF5200]'
+                              : 'bg-white text-[#686B78] border-[#ECEEF2] hover:border-[#FFD9C4]'
                           )}
                         >
                           {tab.label}
@@ -288,7 +275,7 @@ export default function NotificationsPage() {
                       type="button"
                       onClick={clearAllMessages}
                       disabled={isClearingAll}
-                      className="text-xs font-bold text-red-500 hover:text-red-600 flex items-center gap-1.5 px-3 py-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/20 border border-transparent hover:border-red-100 dark:hover:border-red-900/30 transition-all shrink-0"
+                      className="text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-1.5 px-3 py-2 rounded-xl transition-all shrink-0 cursor-pointer"
                     >
                       <Trash2 size={14} />
                       Clear Inbox
@@ -296,106 +283,97 @@ export default function NotificationsPage() {
                   )}
                 </div>
 
-                {/* Inbox Search Console */}
                 <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <Search size={16} />
-                  </span>
+                  <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#686B78] pointer-events-none" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter inbox by message text or title..."
-                    className="w-full h-11 pl-10 pr-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                    placeholder="Search inbox by title or text..."
+                    className="w-full h-11 pl-10 pr-16 rounded-2xl border border-[#E2E5EC] bg-white text-xs font-semibold text-[#181A20] focus:outline-none focus:ring-3 focus:ring-[#FF5200]/15 focus:border-[#FF5200]"
                   />
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
-                      className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-xs font-black text-indigo-600 hover:text-indigo-700"
+                      className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-xs font-extrabold text-[#FF5200]"
                     >
-                      Reset
+                      Clear
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Message List */}
               {isLoading ? (
                 <div className="p-5 space-y-4">
                   {[1, 2, 3].map((i) => (
-                    <div key={i} className="flex gap-4 animate-pulse">
-                      <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0" />
+                    <div key={i} className="flex gap-3 animate-pulse">
+                      <div className="w-11 h-11 rounded-2xl bg-slate-100 shrink-0" />
                       <div className="flex-1 space-y-2 py-1">
-                        <div className="h-4 bg-slate-100 dark:bg-slate-800 rounded w-1/3" />
-                        <div className="h-3 bg-slate-100 dark:bg-slate-800 rounded w-3/4" />
+                        <div className="h-4 bg-slate-100 rounded w-1/3" />
+                        <div className="h-3 bg-slate-100 rounded w-3/4" />
                       </div>
                     </div>
                   ))}
                 </div>
               ) : filteredNotifications.length === 0 ? (
-                <div className="p-12 sm:p-24 text-center flex flex-col items-center justify-center space-y-4">
-                  <div className="w-16 h-16 rounded-3xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 flex items-center justify-center text-slate-400">
-                    <Inbox size={28} />
+                <div className="p-12 sm:p-20 text-center flex flex-col items-center justify-center space-y-3">
+                  <div className="w-14 h-14 rounded-2xl bg-[#FFF3EC] text-[#FF5200] flex items-center justify-center">
+                    <Inbox size={26} />
                   </div>
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">No messages found</h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs leading-relaxed font-sans">
-                      Your inbox for this category is currently empty. Direct member inquiries and auto alerts show here.
-                    </p>
-                  </div>
+                  <h3 className="text-sm font-extrabold text-[#181A20]">No messages found</h3>
+                  <p className="text-xs text-[#686B78] max-w-xs leading-relaxed">
+                    Direct member questions and sent group alerts appear here.
+                  </p>
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                <div className="divide-y divide-slate-100">
                   <AnimatePresence initial={false}>
                     {filteredNotifications.map((notif) => {
                       const badge = getNotificationBadge(notif.type);
                       return (
                         <motion.div
                           key={notif.id}
-                          initial={{ opacity: 0, y: 10 }}
+                          initial={{ opacity: 0, y: 8 }}
                           animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, scale: 0.95 }}
-                          transition={{ duration: 0.2 }}
+                          exit={{ opacity: 0, scale: 0.96 }}
+                          transition={{ duration: 0.18 }}
                           className={cn(
-                            'p-4 sm:p-5 flex gap-3 sm:gap-4 transition-colors hover:bg-slate-50/50 dark:hover:bg-slate-800/30 relative group',
-                            !notif.read && 'bg-indigo-500/[0.02] border-l-2 border-indigo-600'
+                            'p-4 sm:p-5 flex gap-3.5 transition-colors hover:bg-[#F8F9FB] relative',
+                            !notif.read && 'bg-[#FFF8F4]/70 border-l-4 border-[#FF5200]'
                           )}
                         >
-                          {/* Avatar Circle */}
-                          <div className={cn(
-                            'w-10 h-10 rounded-xl bg-gradient-to-tr text-white text-xs font-black flex items-center justify-center shrink-0 shadow-md',
-                            badge.avatarBg
-                          )}>
+                          <div
+                            className={cn(
+                              'w-10 h-10 rounded-2xl text-xs font-extrabold flex items-center justify-center shrink-0',
+                              badge.avatarBg
+                            )}
+                          >
                             {notif.type === 'member_message' ? notif.title.charAt(0).toUpperCase() : badge.icon}
                           </div>
 
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                <span className={cn(
-                                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider border',
-                                  badge.styles
-                                )}>
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={cn(
+                                    'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border',
+                                    badge.styles
+                                  )}
+                                >
                                   {badge.label}
                                 </span>
-                                {!notif.read && (
-                                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 animate-pulse" />
-                                )}
+                                {!notif.read && <span className="w-2 h-2 rounded-full bg-[#FF5200]" />}
                               </div>
-                              <span className="text-[10px] font-bold text-slate-400 shrink-0">
+                              <span className="text-[11px] font-semibold text-slate-400 shrink-0">
                                 {formatTimeAgo(notif.createdAt)}
                               </span>
                             </div>
 
-                            <h4 className={cn(
-                              'text-sm font-bold mt-2 break-words',
-                              notif.read ? 'text-slate-700 dark:text-slate-300' : 'text-slate-900 dark:text-white'
-                            )}>
+                            <h4 className="text-sm font-extrabold text-[#181A20] mt-1.5 break-words">
                               {notif.title}
                             </h4>
-
-                            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed whitespace-pre-wrap break-words font-sans">
+                            <p className="text-xs sm:text-sm text-[#686B78] mt-1 leading-relaxed whitespace-pre-wrap break-words">
                               {notif.message}
                             </p>
 
@@ -403,7 +381,7 @@ export default function NotificationsPage() {
                               <button
                                 type="button"
                                 onClick={() => markAsRead(notif.id)}
-                                className="mt-3.5 text-xs font-bold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1 transition-all"
+                                className="mt-3 text-xs font-extrabold text-[#FF5200] hover:underline inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Check size={14} />
                                 Mark as read
@@ -419,69 +397,65 @@ export default function NotificationsPage() {
             </div>
           </div>
 
-          {/* Broadcast / Send panel */}
+          {/* Broadcast Composer */}
           <div className="space-y-4 order-1 lg:order-2">
-            <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm">
-              <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800/50">
-                <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
-                  <Megaphone size={20} />
+            <div className="bg-white p-5 sm:p-6 rounded-[22px] border border-[#ECEEF2] shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
+              <div className="flex items-center gap-3 pb-4 border-b border-[#ECEEF2]">
+                <div className="w-10 h-10 rounded-2xl bg-[#FFF3EC] text-[#FF5200] flex items-center justify-center shrink-0">
+                  <Megaphone size={19} />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">Compose Broadcast</h3>
-                  <p className="text-[10px] text-slate-500 font-medium">Send real-time alerts to members</p>
+                  <h3 className="font-extrabold text-sm text-[#181A20]">Compose Broadcast</h3>
+                  <p className="text-xs text-[#686B78] font-medium">Notify group members instantly</p>
                 </div>
               </div>
 
-              <div className="space-y-4 mt-5">
+              <div className="space-y-3.5 mt-4">
                 <div>
-                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1.5 tracking-wider">Group Target</label>
-                  <select
+                  <label className="text-xs font-bold text-[#181A20] block mb-1.5">Target Group</label>
+                  <CustomSelect
                     value={broadcastGroupId}
-                    onChange={(e) => setBroadcastGroupId(e.target.value)}
-                    className="w-full h-11 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs px-3 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-slate-700 dark:text-slate-300 font-bold transition-all cursor-pointer"
-                  >
-                    <option value="all">📢 All Active Groups</option>
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        👥 {g.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1.5 tracking-wider">Message Category</label>
-                  <select
-                    value={broadcastType}
-                    onChange={(e) => setBroadcastType(e.target.value)}
-                    className="w-full h-11 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs px-3 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-slate-700 dark:text-slate-300 font-bold transition-all cursor-pointer"
-                  >
-                    <option value="info">🔵 General Announcement</option>
-                    <option value="success">🟢 Payment Success Confirmation</option>
-                    <option value="warning">🟡 Payment Due Reminder</option>
-                    <option value="auction">🔴 Chit Auction Alert</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1.5 tracking-wider">Subject Title</label>
-                  <input
-                    type="text"
-                    value={broadcastTitle}
-                    onChange={(e) => setBroadcastTitle(e.target.value)}
-                    placeholder="e.g., Monthly Chit Lift Winner Announced"
-                    className="w-full h-11 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-slate-800 dark:text-slate-200 transition-all"
+                    onChange={setBroadcastGroupId}
+                    options={[
+                      { value: 'all', label: 'All Active Groups' },
+                      ...groups.map((g) => ({ value: g.id, label: g.name })),
+                    ]}
                   />
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1.5 tracking-wider">Message Body</label>
+                  <label className="text-xs font-bold text-[#181A20] block mb-1.5">Alert Type</label>
+                  <CustomSelect
+                    value={broadcastType}
+                    onChange={setBroadcastType}
+                    options={[
+                      { value: 'info', label: 'General Announcement' },
+                      { value: 'success', label: 'Payment Confirmation' },
+                      { value: 'warning', label: 'Payment Due Reminder' },
+                      { value: 'auction', label: 'Chit Auction Alert' },
+                    ]}
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-[#181A20] block mb-1.5">Subject</label>
+                  <input
+                    type="text"
+                    value={broadcastTitle}
+                    onChange={(e) => setBroadcastTitle(e.target.value)}
+                    placeholder="e.g., Month 4 Chit Lift Winner"
+                    className="w-full h-11 rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] px-3.5 text-xs font-semibold focus:outline-none focus:bg-white focus:border-[#FF5200] focus:ring-3 focus:ring-[#FF5200]/15 text-[#181A20]"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-[#181A20] block mb-1.5">Message</label>
                   <textarea
                     value={broadcastMessage}
                     onChange={(e) => setBroadcastMessage(e.target.value)}
-                    rows={5}
-                    className="w-full rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 resize-none text-slate-800 dark:text-slate-200 transition-all leading-relaxed"
-                    placeholder="Write detailed announcements or notifications to dispatch to members' portal..."
+                    rows={4}
+                    className="w-full rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] p-3.5 text-xs font-medium focus:outline-none focus:bg-white focus:border-[#FF5200] focus:ring-3 focus:ring-[#FF5200]/15 resize-none text-[#181A20] leading-relaxed"
+                    placeholder="Write an update or due reminder for members..."
                   />
                 </div>
 
@@ -489,35 +463,15 @@ export default function NotificationsPage() {
                   type="button"
                   onClick={sendBroadcast}
                   disabled={isSending}
-                  className="w-full h-11 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 disabled:opacity-60 shadow-lg shadow-indigo-600/20 active:scale-[0.98]"
+                  className="w-full h-11 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white text-xs font-extrabold transition-all flex items-center justify-center gap-2 disabled:opacity-60 shadow-sm shadow-[#FF5200]/20 active:scale-[0.98] cursor-pointer"
                 >
                   {isSending ? <Loader2 size={16} className="animate-spin" /> : <Send size={14} />}
-                  Dispatch Broadcast
+                  Send Broadcast
                 </button>
               </div>
             </div>
-
-            {/* Messaging How-To Banner */}
-            <div className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 space-y-3.5">
-              <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5 font-sans">
-                <Bell size={14} className="text-indigo-500" />
-                Messaging Channels
-              </h4>
-              <ul className="text-xs text-slate-600 dark:text-slate-400 space-y-2.5 leading-relaxed font-sans">
-                <li className="flex gap-2">
-                  <span className="text-purple-500 font-bold shrink-0">✔</span>
-                  <span><strong>Member Inbox:</strong> Members can write messages to you from their portals, which land here under the &quot;Members&quot; filter.</span>
-                </li>
-                <li className="flex gap-2">
-                  <span className="text-indigo-500 font-bold shrink-0">✔</span>
-                  <span><strong>Group Alerts:</strong> Broadcasting sends real-time dashboard updates to all enrolled members of that specific chit fund group.</span>
-                </li>
-              </ul>
-            </div>
           </div>
-
         </div>
-
       </div>
     </AdminLayout>
   );

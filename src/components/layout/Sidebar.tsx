@@ -2,45 +2,28 @@
 
 import React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { Bell, LogOut, Layers, Loader2, Settings } from 'lucide-react';
+import { Bell, LogOut, Layers, Loader2, Settings, Users, Receipt, Trophy, BarChart3, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigation } from './NavigationProgress';
 import { useSession } from 'next-auth/react';
 import { clearAllAuthSessions } from '@/lib/auth-client';
+import { ChitFlowMark } from '@/components/brand/ChitFlowLogo';
 
-const springSmooth = { type: 'spring' as const, stiffness: 300, damping: 32 };
+const springSmooth = { type: 'spring' as const, stiffness: 320, damping: 32 };
 
-const navItems = [
+const primaryNav = [
   { name: 'Groups & Payments', icon: Layers, href: '/admin/dashboard' },
+  { name: 'Member Directory', icon: Users, href: '/admin/customers' },
   { name: 'Messages', icon: Bell, href: '/admin/notifications' },
   { name: 'Settings', icon: Settings, href: '/admin/settings' },
 ];
 
-/* ── Clean Light Mark ── */
-function ChitFlowMark({ size = 34 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 44 44"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      style={{ width: size, height: size, minWidth: size, minHeight: size, flexShrink: 0, display: 'block' }}
-    >
-      <defs>
-        <linearGradient id="sbMarkGradLight" x1="0" y1="0" x2="44" y2="44" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#2563eb" />
-          <stop offset="100%" stopColor="#4f46e5" />
-        </linearGradient>
-      </defs>
-      <rect width="44" height="44" rx="12" fill="url(#sbMarkGradLight)" />
-      <path d="M 10 15 L 17 22 L 10 29" stroke="white" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" opacity="0.6" />
-      <path d="M 19 15 L 26 22 L 19 29" stroke="white" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="33" cy="22" r="2.2" fill="white" opacity="0.9" />
-    </svg>
-  );
-}
+const secondaryNav = [
+  { name: 'Collections', icon: Receipt, href: '/admin/collections' },
+  { name: 'Winners Hall', icon: Trophy, href: '/admin/winners' },
+  { name: 'Reports', icon: BarChart3, href: '/admin/reports' },
+];
 
 interface SidebarProps {
   isOpen?: boolean;
@@ -57,151 +40,168 @@ export default function Sidebar({ isOpen, onClose, collapsed = false }: SidebarP
   const [isLoggingOut, setIsLoggingOut] = React.useState(false);
   const [showLogoutModal, setShowLogoutModal] = React.useState(false);
 
-  React.useEffect(() => { setPendingHref(null); }, [pathname]);
+  React.useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
-    try { await clearAllAuthSessions(); }
-    finally { setIsLoggingOut(false); setShowLogoutModal(false); router.push('/'); }
+    try {
+      await clearAllAuthSessions();
+    } finally {
+      setIsLoggingOut(false);
+      setShowLogoutModal(false);
+      router.push('/');
+    }
   };
 
   const userName = session?.user?.name || 'Agent';
-  const userInitials = userName.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2);
+  const userInitials = userName
+    .split(' ')
+    .map((n) => n[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
+
+  const navigateTo = (href: string) => {
+    startNavigation();
+    setPendingHref(href);
+    onClose?.();
+    router.replace(href);
+  };
+
+  const renderNavList = (items: typeof primaryNav) =>
+    items.map((item) => {
+      const isActive =
+        item.href === '/admin/dashboard'
+          ? pathname.startsWith('/admin/dashboard') || pathname.startsWith('/admin/groups')
+          : pathname.startsWith(item.href);
+      const isPending = pendingHref === item.href;
+
+      return (
+        <button
+          key={item.href}
+          type="button"
+          title={collapsed ? item.name : undefined}
+          onClick={() => navigateTo(item.href)}
+          disabled={isPending}
+          className={cn(
+            'w-full flex items-center gap-3 rounded-2xl border transition-all cursor-pointer text-left',
+            collapsed ? 'justify-center p-2.5' : 'px-3.5 py-2.5',
+            isActive
+              ? 'bg-[#FFF3EC] border-[#FFD9C4] text-[#FF5200]'
+              : 'bg-transparent border-transparent text-[#686B78] hover:bg-[#F8F9FB] hover:text-[#181A20]',
+            isPending && 'opacity-60 cursor-not-allowed'
+          )}
+        >
+          <item.icon
+            size={18}
+            strokeWidth={isActive ? 2.4 : 2}
+            className={cn('shrink-0', isActive ? 'text-[#FF5200]' : 'text-[#686B78]')}
+          />
+          {!collapsed && (
+            <span className={cn('text-[13px] truncate', isActive ? 'font-extrabold' : 'font-semibold')}>
+              {item.name}
+            </span>
+          )}
+          {!collapsed && isActive && (
+            <span className="ml-auto w-2 h-2 rounded-full bg-[#FF5200] shrink-0" />
+          )}
+        </button>
+      );
+    });
 
   const SidebarContent = (
-    <div style={{
-      display: 'flex', flexDirection: 'column', height: '100%',
-      background: '#ffffff',
-      borderRight: '1px solid #e2e8f0',
-      overflow: 'hidden',
-      fontFamily: '-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif',
-      position: 'relative',
-    }}>
-
-      {/* ── Brand Header — 60px height to match Navbar exactly ── */}
-      <div style={{
-        flexShrink: 0,
-        height: 60,
-        padding: collapsed ? '0 12px' : '0 16px',
-        borderBottom: '1px solid #f1f5f9',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: collapsed ? 'center' : 'flex-start',
-        gap: 12,
-        position: 'relative',
-        zIndex: 1,
-        transition: 'padding 0.25s ease',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <ChitFlowMark size={collapsed ? 36 : 32} />
+    <div className="flex flex-col h-full bg-white border-r border-[#ECEEF2] overflow-hidden">
+      {/* Brand Header */}
+      <div
+        className={cn(
+          'shrink-0 h-16 border-b border-[#ECEEF2] flex items-center justify-between transition-all',
+          collapsed ? 'px-3 justify-center' : 'px-4'
+        )}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <ChitFlowMark size={collapsed ? 36 : 34} />
           <AnimatePresence mode="wait">
             {!collapsed && (
-              <motion.div key="brand" initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -6 }} transition={{ duration: 0.12 }}
-                style={{ minWidth: 0, overflow: 'hidden' }}>
-                <p style={{ color: '#0f172a', fontWeight: 900, fontSize: 16, letterSpacing: '-0.03em', margin: 0, lineHeight: 1 }}>ChitFlow</p>
-                <p style={{ color: '#2563eb', fontWeight: 700, fontSize: 9, letterSpacing: '0.14em', textTransform: 'uppercase', margin: 0, marginTop: 3 }}>Admin Console</p>
+              <motion.div
+                key="brand"
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -6 }}
+                transition={{ duration: 0.12 }}
+                className="min-w-0 overflow-hidden"
+              >
+                <p className="text-[#181A20] font-extrabold text-[17px] tracking-tight leading-none">
+                  Chit<span className="text-[#FF5200]">Flow</span>
+                </p>
+                <p className="text-[#686B78] font-bold text-[10px] uppercase tracking-wider mt-1">
+                  Agent Console
+                </p>
               </motion.div>
             )}
           </AnimatePresence>
         </div>
+
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="lg:hidden w-8 h-8 rounded-full bg-[#F4F5F7] text-[#686B78] flex items-center justify-center"
+            aria-label="Close sidebar"
+          >
+            <X size={16} />
+          </button>
+        )}
       </div>
 
-      {/* ── Navigation ── */}
-      <nav style={{ flex: 1, overflowY: 'auto', padding: collapsed ? '16px 8px' : '20px 12px', display: 'flex', flexDirection: 'column', gap: 4, position: 'relative', zIndex: 1 }}>
-        {/* Section label */}
+      {/* Navigation */}
+      <nav className={cn('flex-1 overflow-y-auto flex flex-col gap-1', collapsed ? 'p-2.5' : 'p-3.5')}>
         {!collapsed && (
-          <p style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.14em', textTransform: 'uppercase', color: '#94a3b8', paddingLeft: 10, marginBottom: 6 }}>Menu</p>
+          <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 px-3 mb-1">
+            Main
+          </p>
         )}
-        {navItems.map((item) => {
-          const isActive = pathname.startsWith(item.href);
-          const isPending = pendingHref === item.href;
-          return (
-            <button
-              key={item.name}
-              type="button"
-              title={collapsed ? item.name : undefined}
-              onClick={() => {
-                // Always navigate — clears ?group= when already on dashboard
-                startNavigation();
-                setPendingHref(item.href);
-                onClose?.();
-                router.replace(item.href);
-              }}
-              disabled={isPending}
-              style={{
-                width: '100%', display: 'flex', alignItems: 'center',
-                justifyContent: collapsed ? 'center' : 'flex-start',
-                gap: 12,
-                padding: collapsed ? '10px' : '10px 12px',
-                borderRadius: 12, border: isActive ? '1px solid #bfdbfe' : '1px solid transparent',
-                cursor: isPending ? 'not-allowed' : 'pointer',
-                opacity: isPending ? 0.6 : 1,
-                background: isActive ? '#eff6ff' : 'transparent',
-                transition: 'all 0.15s ease',
-                textAlign: 'left',
-              }}
-              onMouseEnter={e => { if (!isActive) (e.currentTarget as HTMLButtonElement).style.background = '#f8fafc'; }}
-              onMouseLeave={e => { if (!isActive) (e.currentTarget as HTMLButtonElement).style.background = 'transparent'; }}
-            >
-              <item.icon size={18} style={{ flexShrink: 0, color: isActive ? '#2563eb' : '#64748b', transition: 'color 0.15s' }} />
-              {!collapsed && (
-                <span style={{ fontSize: 13, fontWeight: isActive ? 800 : 600, color: isActive ? '#1e40af' : '#475569', letterSpacing: '-0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {item.name}
-                </span>
-              )}
-              {!collapsed && isActive && (
-                <div style={{ marginLeft: 'auto', width: 6, height: 6, borderRadius: '50%', background: '#2563eb', flexShrink: 0 }} />
-              )}
-            </button>
-          );
-        })}
+        <div className="space-y-1">{renderNavList(primaryNav)}</div>
 
-        {/* Spacer + platform card */}
-        <div style={{ flex: 1, minHeight: 24 }} />
+        {!collapsed && (
+          <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 px-3 mt-5 mb-1">
+            Insights
+          </p>
+        )}
+        <div className={cn('space-y-1', collapsed && 'mt-3 pt-3 border-t border-slate-100')}>
+          {renderNavList(secondaryNav)}
+        </div>
       </nav>
 
-      {/* ── Footer ── */}
-      <div style={{
-        flexShrink: 0, padding: collapsed ? '12px 8px' : '14px 12px',
-        borderTop: '1px solid #f1f5f9',
-        display: 'flex', flexDirection: 'column', gap: 8,
-        position: 'relative', zIndex: 1,
-      }}>
-        {/* User card */}
-        <div style={{
-          display: 'flex', alignItems: 'center',
-          justifyContent: collapsed ? 'center' : 'flex-start',
-          gap: 10, padding: collapsed ? '8px' : '10px 12px',
-          borderRadius: 12, background: '#f8fafc',
-          border: '1px solid #e2e8f0',
-        }} title={collapsed ? userName : undefined}>
-          <div style={{ width: 32, height: 32, borderRadius: 10, background: 'linear-gradient(135deg, #2563eb, #1d4ed8)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: 11, fontWeight: 900, flexShrink: 0 }}>
+      {/* Footer */}
+      <div className={cn('shrink-0 border-t border-[#ECEEF2] flex flex-col gap-2', collapsed ? 'p-2.5' : 'p-3.5')}>
+        <div
+          className={cn(
+            'flex items-center gap-2.5 rounded-2xl bg-[#F8F9FB] border border-[#ECEEF2]',
+            collapsed ? 'justify-center p-2' : 'p-2.5'
+          )}
+          title={collapsed ? userName : undefined}
+        >
+          <div className="w-8 h-8 rounded-xl bg-[#FF5200] flex items-center justify-center text-white text-xs font-extrabold shrink-0">
             {userInitials}
           </div>
           {!collapsed && (
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <p style={{ color: '#0f172a', fontSize: 13, fontWeight: 800, margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{userName}</p>
-              <p style={{ color: '#64748b', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', margin: 0, marginTop: 1 }}>Admin Agent</p>
+            <div className="min-w-0 flex-1">
+              <p className="text-[#181A20] text-xs font-extrabold truncate">{userName}</p>
+              <p className="text-[#686B78] text-[10px] font-bold uppercase tracking-wider">Admin Agent</p>
             </div>
           )}
         </div>
 
-        {/* Logout */}
         <button
           type="button"
           onClick={() => setShowLogoutModal(true)}
           disabled={isLoggingOut}
           title={collapsed ? 'Sign out' : undefined}
-          style={{
-            width: '100%', height: 38, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-            borderRadius: 10, border: '1px solid #e2e8f0',
-            background: '#ffffff', color: '#64748b',
-            fontSize: 12, fontWeight: 700, cursor: 'pointer', transition: 'all 0.15s ease',
-          }}
-          onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = '#fef2f2'; (e.currentTarget as HTMLButtonElement).style.borderColor = '#fca5a5'; (e.currentTarget as HTMLButtonElement).style.color = '#dc2626'; }}
-          onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = '#ffffff'; (e.currentTarget as HTMLButtonElement).style.borderColor = '#e2e8f0'; (e.currentTarget as HTMLButtonElement).style.color = '#64748b'; }}
+          className="w-full h-10 flex items-center justify-center gap-2 rounded-2xl border border-[#E2E5EC] bg-white text-[#686B78] hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-xs font-bold transition-all cursor-pointer"
         >
-          {isLoggingOut ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <LogOut size={14} />}
+          {isLoggingOut ? <Loader2 size={14} className="animate-spin" /> : <LogOut size={14} />}
           {!collapsed && <span>Sign out</span>}
         </button>
       </div>
@@ -212,21 +212,33 @@ export default function Sidebar({ isOpen, onClose, collapsed = false }: SidebarP
     <>
       <motion.aside
         initial={false}
-        animate={{ width: collapsed ? 72 : 240 }}
-        transition={{ type: 'tween', duration: 0.25, ease: [0.25, 0.46, 0.45, 0.94] }}
-        className="hidden lg:flex flex-col flex-shrink-0 h-screen sticky top-0 z-20 overflow-hidden"
+        animate={{ width: collapsed ? 76 : 252 }}
+        transition={{ type: 'tween', duration: 0.22, ease: [0.25, 0.46, 0.45, 0.94] }}
+        className="hidden lg:flex flex-col shrink-0 h-screen sticky top-0 z-20 overflow-hidden"
       >
         {SidebarContent}
       </motion.aside>
 
       <AnimatePresence>
         {isOpen && (
-          <motion.div key="mobile-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            onClick={onClose} className="fixed inset-0 bg-slate-900/30 backdrop-blur-sm z-40 lg:hidden" />
+          <motion.div
+            key="mobile-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-slate-900/35 backdrop-blur-[2px] z-40 lg:hidden"
+          />
         )}
         {isOpen && (
-          <motion.aside key="mobile-sidebar" initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }}
-            transition={springSmooth} className="fixed inset-y-0 left-0 w-60 z-50 lg:hidden shadow-2xl flex flex-col">
+          <motion.aside
+            key="mobile-sidebar"
+            initial={{ x: '-100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '-100%' }}
+            transition={springSmooth}
+            className="fixed inset-y-0 left-0 w-72 z-50 lg:hidden shadow-2xl flex flex-col"
+          >
             {SidebarContent}
           </motion.aside>
         )}
@@ -234,40 +246,69 @@ export default function Sidebar({ isOpen, onClose, collapsed = false }: SidebarP
 
       <AnimatePresence>
         {showLogoutModal && (
-          <LogoutModal onClose={() => setShowLogoutModal(false)} onConfirm={handleLogout} isLoggingOut={isLoggingOut} />
+          <LogoutModal
+            onClose={() => setShowLogoutModal(false)}
+            onConfirm={handleLogout}
+            isLoggingOut={isLoggingOut}
+          />
         )}
       </AnimatePresence>
     </>
   );
 }
 
-function LogoutModal({ onClose, onConfirm, isLoggingOut }: { onClose: () => void; onConfirm: () => void; isLoggingOut: boolean; }) {
+function LogoutModal({
+  onClose,
+  onConfirm,
+  isLoggingOut,
+}: {
+  onClose: () => void;
+  onConfirm: () => void;
+  isLoggingOut: boolean;
+}) {
   return (
-    <motion.div initial="hidden" animate="visible" exit="hidden"
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-      <motion.div variants={{ hidden: { opacity: 0 }, visible: { opacity: 1 } }}
-        onClick={onClose} className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" />
+    <motion.div
+      initial="hidden"
+      animate="visible"
+      exit="hidden"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center sm:p-4"
+    >
       <motion.div
-        variants={{ hidden: { opacity: 0, scale: 0.95, y: 12 }, visible: { opacity: 1, scale: 1, y: 0 } }}
+        variants={{ hidden: { opacity: 0 }, visible: { opacity: 1 } }}
+        onClick={onClose}
+        className="absolute inset-0 bg-slate-900/45 backdrop-blur-[2px]"
+      />
+      <motion.div
+        variants={{
+          hidden: { opacity: 0, y: 24, scale: 0.98 },
+          visible: { opacity: 1, y: 0, scale: 1 },
+        }}
         transition={springSmooth}
-        style={{ position: 'relative', width: '100%', maxWidth: 360, background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 24, padding: '28px 24px', textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,0.1)' }}
+        className="relative w-full sm:max-w-sm bg-white border border-[#ECEEF2] rounded-t-[28px] sm:rounded-[28px] p-6 text-center shadow-2xl"
       >
-        <div style={{ width: 52, height: 52, borderRadius: 16, background: '#fef2f2', border: '1px solid #fee2e2', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
-          <LogOut size={22} style={{ color: '#dc2626' }} />
+        <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-4 sm:hidden" />
+        <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center mx-auto mb-4 text-rose-600">
+          <LogOut size={22} />
         </div>
-        <h3 style={{ color: '#0f172a', fontSize: 18, fontWeight: 900, letterSpacing: '-0.03em', margin: 0 }}>Sign out?</h3>
-        <p style={{ color: '#64748b', fontSize: 13, margin: '8px 0 24px', lineHeight: 1.6 }}>You&apos;ll need to sign in again to access the admin dashboard.</p>
+        <h3 className="text-[#181A20] text-lg font-extrabold tracking-tight">Sign out?</h3>
+        <p className="text-[#686B78] text-sm mt-1.5 mb-6 leading-relaxed">
+          You&apos;ll need to sign in again to access the agent workspace.
+        </p>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <button type="button" onClick={onClose} disabled={isLoggingOut}
-            style={{ height: 42, borderRadius: 12, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#475569', fontSize: 13, fontWeight: 700, cursor: 'pointer', transition: 'all 0.15s' }}
-            onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = '#f1f5f9'; }}
-            onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = '#f8fafc'; }}
-          >Cancel</button>
-          <button type="button" onClick={onConfirm} disabled={isLoggingOut}
-            style={{ height: 42, borderRadius: 12, border: 'none', background: '#dc2626', color: 'white', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, boxShadow: '0 4px 14px rgba(220,38,38,0.25)', transition: 'all 0.15s' }}
-            onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = '#b91c1c'; }}
-            onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = '#dc2626'; }}
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isLoggingOut}
+            className="h-11 rounded-2xl border border-[#E2E5EC] bg-white hover:bg-[#F4F5F7] text-[#181A20] text-sm font-bold cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={isLoggingOut}
+            className="h-11 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
           >
             {isLoggingOut ? <Loader2 size={15} className="animate-spin" /> : 'Sign out'}
           </button>

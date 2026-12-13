@@ -57,6 +57,7 @@ export async function POST(req: Request) {
       monthlyContribution,
       liftedContribution,
       startDate,
+      dueDay,
       calculationType,
       startBid,
       commissionPct,
@@ -78,6 +79,10 @@ export async function POST(req: Request) {
     const calculationTypeStr = calculationType || "VARIATION_1";
     const manualScheduleData =
       calculationTypeStr === 'MANUAL' && Array.isArray(manualSchedule) ? manualSchedule : null;
+    const dueDayNum =
+      dueDay !== undefined && dueDay !== null && dueDay !== ''
+        ? Math.min(28, Math.max(1, parseInt(dueDay, 10) || 0)) || null
+        : null;
 
     if (isNaN(totalAmountNum) || isNaN(membersLimitNum) || isNaN(durationNum) || isNaN(monthlyContributionNum)) {
       return NextResponse.json({ error: "Invalid numeric values" }, { status: 400 });
@@ -95,6 +100,7 @@ export async function POST(req: Request) {
         startBid: startBidNum,
         commissionPct: commissionPctNum,
         manualSchedule: manualScheduleData,
+        dueDay: dueDayNum,
         startDate: startDate ? new Date(startDate) : null,
         status: "UPCOMING",
         adminId: session.user.id,
@@ -136,6 +142,7 @@ export async function PUT(req: Request) {
       durationMonths,
       monthlyContribution,
       liftedContribution,
+      dueDay,
       calculationType,
       startBid,
       commissionPct,
@@ -156,6 +163,10 @@ export async function PUT(req: Request) {
     const calculationTypeStr = calculationType || "VARIATION_1";
     const manualScheduleData =
       calculationTypeStr === 'MANUAL' && Array.isArray(manualSchedule) ? manualSchedule : null;
+    const dueDayNum =
+      dueDay !== undefined && dueDay !== null && dueDay !== ''
+        ? Math.min(28, Math.max(1, parseInt(dueDay, 10) || 0)) || null
+        : null;
 
     if (isNaN(totalAmountNum) || isNaN(membersLimitNum) || isNaN(durationNum) || isNaN(monthlyContributionNum)) {
       return NextResponse.json({ error: "Invalid numeric values" }, { status: 400 });
@@ -174,6 +185,7 @@ export async function PUT(req: Request) {
         startBid: startBidNum,
         commissionPct: commissionPctNum,
         manualSchedule: manualScheduleData,
+        ...(dueDay !== undefined ? { dueDay: dueDayNum } : {}),
       } as any
     });
 

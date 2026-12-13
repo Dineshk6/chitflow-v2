@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { LucideIcon } from 'lucide-react';
 import { motion } from 'framer-motion';
 
-type Tone = 'blue' | 'indigo' | 'emerald' | 'amber' | 'white';
+type Tone = 'blue' | 'indigo' | 'emerald' | 'amber' | 'orange' | 'purple' | 'white';
 
 interface AdminStatCardProps {
   label: string;
@@ -15,59 +15,29 @@ interface AdminStatCardProps {
   delay?: number;
 }
 
-const toneStyles: Record<Tone, string> = {
-  blue: 'from-blue-600 to-blue-700 shadow-blue-500/20',
-  indigo: 'from-indigo-600 to-indigo-700 shadow-indigo-500/20',
-  emerald: 'from-emerald-600 to-emerald-700 shadow-emerald-500/20',
-  amber: 'from-amber-500 to-amber-600 shadow-amber-500/20',
-  white: 'bg-white border border-slate-200 text-slate-900 shadow-sm shadow-slate-200/50',
-};
-
 export function AdminStatCard({
   label,
   value,
   icon: Icon,
-  tone = 'white',
   className,
   delay = 0,
 }: AdminStatCardProps) {
-  const isGradient = tone !== 'white';
-
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay, duration: 0.35 }}
-      whileHover={{ y: -2 }}
+      transition={{ delay, duration: 0.25 }}
       className={cn(
-        'rounded-2xl p-4 sm:p-5 flex items-center gap-3 sm:gap-4 min-w-0',
-        isGradient ? `bg-gradient-to-br ${toneStyles[tone]} text-white shadow-lg` : toneStyles.white,
+        'bg-white rounded-[20px] border border-[#ECEEF2] p-3.5 sm:p-4 shadow-[0_2px_10px_rgba(17,24,39,0.03)] flex items-center gap-3 min-w-0',
         className
       )}
     >
-      <div
-        className={cn(
-          'hidden sm:flex w-10 h-10 sm:w-11 sm:h-11 rounded-xl items-center justify-center shrink-0',
-          isGradient ? 'bg-white/20' : 'bg-blue-50 text-blue-600'
-        )}
-      >
-        <Icon size={20} />
+      <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FFF3EC] text-[#FF5200] flex items-center justify-center shrink-0">
+        <Icon size={19} strokeWidth={2.2} />
       </div>
-      <div className="min-w-0">
-        <p
-          className={cn(
-            'text-[9px] sm:text-[10px] font-bold uppercase tracking-widest truncate',
-            isGradient ? 'text-white/80' : 'text-slate-500'
-          )}
-        >
-          {label}
-        </p>
-        <p
-          className={cn(
-            'text-xl sm:text-2xl font-black mt-0.5 tabular-nums truncate',
-            isGradient ? 'text-white' : 'text-slate-900'
-          )}
-        >
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-bold text-[#686B78] truncate">{label}</p>
+        <p className="text-lg sm:text-xl font-extrabold text-[#181A20] mt-0.5 tabular-nums truncate tracking-tight">
           {value}
         </p>
       </div>
@@ -92,21 +62,22 @@ export function AdminMetricCard({
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay, duration: 0.3 }}
-      className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-sm flex items-center gap-2 sm:gap-3 min-w-0"
+      transition={{ delay, duration: 0.22 }}
+      className="bg-white rounded-[20px] border border-[#ECEEF2] p-3.5 sm:p-4 shadow-[0_2px_10px_rgba(17,24,39,0.03)] flex items-center gap-3 min-w-0"
     >
-      {/* Icon — hidden on xs, visible sm+ */}
       <div
         className={cn(
-          'hidden sm:flex w-9 h-9 rounded-xl items-center justify-center shrink-0',
-          iconClassName ?? 'bg-blue-50 text-blue-600'
+          'w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0',
+          iconClassName ?? 'bg-[#FFF3EC] text-[#FF5200]'
         )}
       >
-        <Icon size={16} />
+        <Icon size={17} strokeWidth={2.2} />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="text-[9px] font-bold text-slate-500 uppercase tracking-wider leading-none mb-0.5">{label}</p>
-        <p className="text-base sm:text-xl font-black text-slate-900 tabular-nums truncate leading-tight">{value}</p>
+        <p className="text-[11px] font-semibold text-[#686B78] truncate leading-tight">{label}</p>
+        <p className="text-base sm:text-xl font-extrabold text-[#181A20] tabular-nums truncate leading-tight mt-0.5">
+          {value}
+        </p>
       </div>
     </motion.div>
   );

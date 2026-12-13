@@ -45,7 +45,8 @@ import {
   X,
   Minus,
   CheckSquare,
-  Check
+  Check,
+  Grid3X3
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { jsPDF } from 'jspdf';
@@ -56,8 +57,11 @@ import { CustomSelect } from '@/components/ui/CustomSelect';
 import { toast } from 'sonner';
 import CreateGroupModal from '@/components/admin/CreateGroupModal';
 import { generateChitSchedule } from '@/lib/chitCalculations';
-import { buildMemberWelcomeWhatsAppMessage, openWhatsApp } from '@/lib/whatsapp';
+import { buildMemberWelcomeWhatsAppMessage, buildPaymentStatusWhatsAppMessage, buildUnpaidQueueItems, openWhatsApp } from '@/lib/whatsapp';
+import { arrearsIntoMonth, baseInstallment } from '@/lib/arrears';
 import SchemePdfModal from '@/components/admin/SchemePdfModal';
+import UnpaidQueueModal from '@/components/admin/UnpaidQueueModal';
+import ChitMatrixModal from '@/components/admin/ChitMatrixModal';
 
 const getGroupSlug = (group: any) => {
   if (!group) return '';
@@ -84,11 +88,16 @@ function DashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const groupSlug = searchParams.get('group');
+  const queryParam = searchParams.get('q') || '';
   const [groups, setGroups] = useState<any[]>([]);
   const [selectedGroup, setSelectedGroup] = useState<any | null>(null);
   const [activeTab, setActiveTab] = useState<'members' | 'payments'>('payments');
   const [isLoadingGroups, setIsLoadingGroups] = useState(true);
-  const [groupSearchQuery, setGroupSearchQuery] = useState('');
+  const [groupSearchQuery, setGroupSearchQuery] = useState(queryParam);
+
+  useEffect(() => {
+    if (queryParam) setGroupSearchQuery(queryParam);
+  }, [queryParam]);
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
 
   // Group forms
@@ -182,11 +191,16 @@ function DashboardContent() {
   const [isReminding, setIsReminding] = useState(false);
   const [editingAmountUserId, setEditingAmountUserId] = useState<string | null>(null);
   const [customAmounts, setCustomAmounts] = useState<{ [userId: string]: string }>({});
+  const [paidAmounts, setPaidAmounts] = useState<{ [userId: string]: string }>({});
   const [selectedWinnerId, setSelectedWinnerId] = useState<string>('none');
   const [winnerMessageModal, setWinnerMessageModal] = useState<{ isOpen: boolean, winner: any, text: string } | null>(null);
   const [memberWelcomeModal, setMemberWelcomeModal] = useState<{ isOpen: boolean; member: { name: string; phone: string }; text: string } | null>(null);
   const [liftAmountInput, setLiftAmountInput] = useState<string>('');
   const [isApplyingDividend, setIsApplyingDividend] = useState<boolean>(false);
+  const [showMobileTools, setShowMobileTools] = useState<boolean>(false);
+  const [paymentModes, setPaymentModes] = useState<{ [userId: string]: 'CASH' | 'UPI' | 'BANK' }>({});
+  const [isQueueOpen, setIsQueueOpen] = useState<boolean>(false);
+  const [isMatrixOpen, setIsMatrixOpen] = useState<boolean>(false);
 
   useEffect(() => {
     fetchGroups();
@@ -390,13 +404,24 @@ function DashboardContent() {
 
       // Initialize custom amount values
       const amounts: { [userId: string]: string } = {};
+      const paid: { [userId: string]: string } = {};
+      const modes: { [userId: string]: 'CASH' | 'UPI' | 'BANK' } = {};
       if (Array.isArray(data)) {
-        data.forEach(m => {
+        data.forEach((m) => {
+          const key = m.membershipId || m.id;
           const payment = m.payments?.find((p: any) => p.month === selectedMonth);
-          amounts[m.membershipId || m.id] = payment?.amount?.toString() || selectedGroup.monthlyContribution.toString();
+          const liftedBefore = m.liftedMonths?.some((wonMonth: number) => wonMonth < selectedMonth);
+          const carried = arrearsIntoMonth(m.payments, selectedMonth, m.arrearsByMonth, m.totalArrears);
+          const computed = baseInstallment(selectedGroup, liftedBefore) + carried;
+          const due = payment?.paidAmount != null ? payment.amount : Math.max(payment?.amount || 0, computed);
+          amounts[key] = due.toString();
+          paid[key] = payment?.paidAmount != null ? payment.paidAmount.toString() : '';
+          modes[key] = payment?.paymentMode === 'UPI' || payment?.paymentMode === 'BANK' ? payment.paymentMode : 'CASH';
         });
       }
       setCustomAmounts(amounts);
+      setPaidAmounts(paid);
+      setPaymentModes(modes);
     } catch (err) {
       toast.error("Failed to load group members");
     } finally {
@@ -549,17 +574,23 @@ function DashboardContent() {
   // --- API calls for payments & custom contributions ---
   const handleTogglePaymentStatus = async (userId: string, currentStatus: string, membershipId?: string) => {
     const nextStatus = currentStatus === 'PAID' ? 'PENDING' : 'PAID';
-    const amountVal = parseFloat(customAmounts[membershipId || userId]) || selectedGroup.monthlyContribution;
-    const currentMember = members.find(m => membershipId ? m.membershipId === membershipId : m.id === userId);
+    const memberKey = membershipId || userId;
+    const amountVal = parseFloat(customAmounts[memberKey]) || selectedGroup.monthlyContribution;
+    // Mark Paid records the full due. Mark Pending clears the amount received.
+    const paidAmountVal = nextStatus === 'PAID' ? amountVal : null;
+    const modeVal = paymentModes[memberKey] || 'CASH';
 
-    // Optimistic UI updates
     setMembers(prev => prev.map(m => {
       if (membershipId ? m.membershipId === membershipId : m.id === userId) {
+        const existingPayment = m.payments.find((p: any) => p.month === selectedMonth);
         const otherPayments = m.payments.filter((p: any) => p.month !== selectedMonth);
         const updatedPayment = {
+          ...existingPayment,
           month: selectedMonth,
           status: nextStatus,
-          amount: amountVal
+          amount: amountVal,
+          paidAmount: paidAmountVal,
+          paymentMode: modeVal
         };
         return {
           ...m,
@@ -568,6 +599,7 @@ function DashboardContent() {
       }
       return m;
     }));
+    setPaidAmounts(prev => ({ ...prev, [memberKey]: paidAmountVal == null ? '' : paidAmountVal.toString() }));
 
     try {
       const res = await fetch('/api/admin/customers', {
@@ -579,7 +611,9 @@ function DashboardContent() {
           groupId: selectedGroup.id,
           month: selectedMonth,
           status: nextStatus,
-          amount: amountVal
+          amount: amountVal,
+          paidAmount: paidAmountVal,
+          paymentMode: modeVal
         })
       });
 
@@ -594,15 +628,31 @@ function DashboardContent() {
   };
 
   const handleSaveCustomAmount = async (userId: string, membershipId?: string) => {
-    const amountVal = parseFloat(customAmounts[membershipId || userId]);
-    if (isNaN(amountVal) || amountVal <= 0) {
+    const memberKey = membershipId || userId;
+    const enteredVal = parseFloat(customAmounts[memberKey]);
+    if (isNaN(enteredVal) || enteredVal <= 0) {
       toast.error("Please enter a valid amount");
       return;
     }
 
     const currentMember = members.find(m => membershipId ? m.membershipId === membershipId : m.id === userId);
     const payment = currentMember?.payments?.find((p: any) => p.month === selectedMonth);
-    const statusVal = payment?.status || 'PENDING';
+    const liftedBefore = currentMember?.liftedMonths?.some((wonMonth: number) => wonMonth < selectedMonth);
+    const expectedTotalDue = baseInstallment(selectedGroup, !!liftedBefore) +
+      arrearsIntoMonth(currentMember?.payments, selectedMonth, currentMember?.arrearsByMonth, currentMember?.totalArrears);
+
+    // A number below the real due is a partial payment. The unpaid part moves to next month.
+    const isPartialPayment = enteredVal + 0.001 < expectedTotalDue;
+    const amountToSave = isPartialPayment ? expectedTotalDue : enteredVal;
+    const paidAmountToSave = isPartialPayment ? enteredVal : undefined;
+    const statusVal = isPartialPayment
+      ? 'PENDING'
+      : (payment?.status || 'PENDING');
+
+    if (isPartialPayment) {
+      setCustomAmounts(prev => ({ ...prev, [memberKey]: expectedTotalDue.toString() }));
+      setPaidAmounts(prev => ({ ...prev, [memberKey]: enteredVal.toString() }));
+    }
 
     try {
       const res = await fetch('/api/admin/customers', {
@@ -614,12 +664,18 @@ function DashboardContent() {
           groupId: selectedGroup.id,
           month: selectedMonth,
           status: statusVal,
-          amount: amountVal
+          amount: amountToSave,
+          ...(paidAmountToSave !== undefined ? { paidAmount: paidAmountToSave } : {})
         })
       });
 
       if (res.ok) {
-        toast.success("Due amount updated for this month!");
+        if (isPartialPayment) {
+          const shortfall = expectedTotalDue - enteredVal;
+          toast.success(`Partial payment saved. ₹${shortfall.toLocaleString('en-IN')} carried to next month.`);
+        } else {
+          toast.success("Due amount updated for this month!");
+        }
         setEditingAmountUserId(null);
         fetchGroupMembers(selectedGroup.id);
       } else {
@@ -627,6 +683,68 @@ function DashboardContent() {
       }
     } catch (err) {
       toast.error("Connection error");
+    }
+  };
+
+  const handleSavePaidAmount = async (userId: string, membershipId?: string) => {
+    const memberKey = membershipId || userId;
+    const paidVal = paidAmounts[memberKey];
+    if (paidVal === '' || paidVal === undefined) return;
+    const paidNum = parseFloat(paidVal);
+    if (isNaN(paidNum) || paidNum < 0) return;
+
+    const currentMember = members.find(m => membershipId ? m.membershipId === membershipId : m.id === userId);
+    const liftedBefore = currentMember?.liftedMonths?.some((wonMonth: number) => wonMonth < selectedMonth);
+    const expectedTotalDue = baseInstallment(selectedGroup, !!liftedBefore) +
+      arrearsIntoMonth(currentMember?.payments, selectedMonth, currentMember?.arrearsByMonth, currentMember?.totalArrears);
+    const typedDue = parseFloat(customAmounts[memberKey]);
+    const amountVal = !isNaN(typedDue) && typedDue > 0 ? Math.max(typedDue, expectedTotalDue) : expectedTotalDue;
+    const statusVal = paidNum + 0.001 >= amountVal ? 'PAID' : 'PENDING';
+    const modeVal = paymentModes[memberKey] || 'CASH';
+
+    setMembers(prev => prev.map(m => {
+      if (membershipId ? m.membershipId === membershipId : m.id === userId) {
+        const existingPayment = (m.payments || []).find((p: any) => p.month === selectedMonth);
+        const otherPayments = (m.payments || []).filter((p: any) => p.month !== selectedMonth);
+        return {
+          ...m,
+          payments: [...otherPayments, { ...existingPayment, month: selectedMonth, status: statusVal, amount: amountVal, paidAmount: paidNum, paymentMode: modeVal }]
+        };
+      }
+      return m;
+    }));
+    setCustomAmounts(prev => ({ ...prev, [memberKey]: amountVal.toString() }));
+
+    try {
+      const res = await fetch('/api/admin/customers', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId,
+          membershipId,
+          groupId: selectedGroup.id,
+          month: selectedMonth,
+          status: statusVal,
+          amount: amountVal,
+          paidAmount: paidNum,
+          paymentMode: modeVal
+        })
+      });
+      if (res.ok) {
+        const shortfall = amountVal - paidNum;
+        if (shortfall > 0) {
+          toast.success(`Partial payment saved. ₹${shortfall.toLocaleString('en-IN')} carried to next month.`);
+        } else {
+          toast.success('Payment recorded!');
+        }
+        fetchGroupMembers(selectedGroup.id);
+      } else {
+        toast.error('Failed to save paid amount');
+        fetchGroupMembers(selectedGroup.id);
+      }
+    } catch (err) {
+      toast.error('Connection error');
+      fetchGroupMembers(selectedGroup.id);
     }
   };
 
@@ -689,9 +807,11 @@ function DashboardContent() {
         const isCurrentWinner = winnerId !== 'none' && (m.membershipId || m.id) === winnerId;
         const hasWonBefore = m.liftedMonths?.some((wonMonth: number) => wonMonth < selectedMonth);
 
-        const dueAmount = (isCurrentWinner || hasWonBefore)
+        const baseDue = (isCurrentWinner || hasWonBefore)
           ? (selectedGroup.liftedContribution || selectedGroup.monthlyContribution)
           : selectedGroup.monthlyContribution;
+        const carried = arrearsIntoMonth(m.payments, selectedMonth, m.arrearsByMonth, m.totalArrears);
+        const dueAmount = baseDue + carried;
 
         return {
           userId: m.id,
@@ -741,8 +861,11 @@ function DashboardContent() {
     const rows = filteredMembers.map(m => {
       const payment = m.payments?.find((p: any) => p.month === selectedMonth);
       const isPaid = payment?.status === 'PAID';
-      const dueAmount = parseFloat(customAmounts[m.id]) || selectedGroup.monthlyContribution;
-      const isWinner = selectedWinnerId === m.id;
+      const rowKey = m.membershipId || m.id;
+      const carriedIn = arrearsIntoMonth(m.payments, selectedMonth, m.arrearsByMonth, m.totalArrears);
+      const liftedBefore = m.liftedMonths?.some((wonMonth: number) => wonMonth < selectedMonth);
+      const dueAmount = parseFloat(customAmounts[rowKey]) || payment?.amount || (baseInstallment(selectedGroup, !!liftedBefore) + carriedIn);
+      const isWinner = selectedWinnerId === m.id || selectedWinnerId === m.membershipId;
       const hasWonBefore = m.liftedMonths && m.liftedMonths.some((month: number) => month < selectedMonth);
       const liftStatus = isWinner ? 'Winner this month' : hasWonBefore ? 'Lifted previously' : 'Not lifted';
 
@@ -779,19 +902,37 @@ function DashboardContent() {
       toast.error('No phone number for this member');
       return;
     }
+    const memberKey = member.membershipId || member.id;
     const payment = member.payments?.find((p: any) => p.month === selectedMonth);
     const isPaid = payment?.status === 'PAID';
-    const amountVal = payment?.amount || parseFloat(customAmounts[member.id]) || selectedGroup?.monthlyContribution || 0;
+    const carriedIn = arrearsIntoMonth(member.payments, selectedMonth, member.arrearsByMonth, member.totalArrears);
+    const liftedBefore = member.liftedMonths?.some((wonMonth: number) => wonMonth < selectedMonth);
+    const baseDue = baseInstallment(selectedGroup, !!liftedBefore);
+    const totalDue = parseFloat(customAmounts[memberKey]) || payment?.amount || (baseDue + carriedIn);
+    const typedPaid = paidAmounts[memberKey];
+    const paidAmount =
+      typedPaid !== undefined && typedPaid !== ''
+        ? parseFloat(typedPaid)
+        : (payment?.paidAmount ?? null);
+    const liftedByNext = member.liftedMonths?.some((wonMonth: number) => wonMonth <= selectedMonth);
+    const nextMonthBaseDue = baseInstallment(selectedGroup, !!liftedByNext);
     const totalMonths = selectedGroup?.duration;
     const dashboardUrl = `${window.location.origin}/auth/member/login`;
 
-    const text = `*ChitFlow Member Dashboard Summary* 📊\n\n` +
-      `*Group:* ${selectedGroup?.name}\n` +
-      `*Member:* ${member.name}\n` +
-      `*Month:* ${selectedMonth} of ${totalMonths}\n` +
-      `*Amount:* ₹${amountVal.toLocaleString('en-IN')}\n` +
-      `*Payment Status:* ${isPaid ? 'PAID ✅' : 'PENDING ⏳'}\n\n` +
-      `View your full dashboard here: ${dashboardUrl}`;
+    const text = buildPaymentStatusWhatsAppMessage({
+      memberName: member.name,
+      groupName: selectedGroup?.name || 'Chit Group',
+      month: selectedMonth,
+      totalMonths,
+      baseDue,
+      carriedIn,
+      totalDue,
+      paidAmount,
+      isPaid,
+      nextMonthBaseDue,
+      payments: member.payments || [],
+      dashboardUrl,
+    });
 
     openWhatsApp(phone, text);
   };
@@ -814,10 +955,14 @@ function DashboardContent() {
     const brandName = firstName ? `${firstName.toUpperCase()} CHITFLOW` : 'CHITFLOW SYSTEM';
 
     // Account summary stats
-    const paidPayments = member.payments?.filter((p: any) => p.status === 'PAID') || [];
+    const allPayments = member.payments || [];
+    const paidPayments = allPayments.filter((p: any) => p.status === 'PAID');
     const paidCount = paidPayments.length;
     const pendingCount = Math.max(0, totalMonths - paidCount);
-    const totalPaid = paidPayments.reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
+    const totalPaid = allPayments.reduce((sum: number, p: any) => {
+      if (p.paidAmount !== null && p.paidAmount !== undefined) return sum + (Number(p.paidAmount) || 0);
+      return sum + (p.status === 'PAID' ? (Number(p.amount) || 0) : 0);
+    }, 0);
 
     // Color Palette
     const primaryColor = [79, 70, 229]; // Indigo-600
@@ -1083,15 +1228,24 @@ function DashboardContent() {
   useEffect(() => {
     if (selectedGroup && members.length > 0) {
       const amounts: { [userId: string]: string } = {};
+      const paid: { [userId: string]: string } = {};
+      const modes: { [userId: string]: 'CASH' | 'UPI' | 'BANK' } = {};
       members.forEach(m => {
+        const key = m.membershipId || m.id;
         const payment = m.payments?.find((p: any) => p.month === selectedMonth);
-        const hasWonBefore = m.liftedMonths?.some((wonMonth: number) => wonMonth < selectedMonth);
-        const defaultAmt = hasWonBefore
-          ? (selectedGroup.liftedContribution?.toString() || selectedGroup.monthlyContribution.toString())
-          : selectedGroup.monthlyContribution.toString();
-        amounts[m.id] = payment?.amount?.toString() || defaultAmt;
+        const liftedBefore = m.liftedMonths?.some((wonMonth: number) => wonMonth < selectedMonth);
+        const carried = arrearsIntoMonth(m.payments, selectedMonth, m.arrearsByMonth, m.totalArrears);
+        const computed = baseInstallment(selectedGroup, liftedBefore) + carried;
+        const due = payment?.paidAmount != null
+          ? payment.amount
+          : Math.max(payment?.amount || 0, computed);
+        amounts[key] = due.toString();
+        paid[key] = payment?.paidAmount != null ? payment.paidAmount.toString() : '';
+        modes[key] = payment?.paymentMode === 'UPI' || payment?.paymentMode === 'BANK' ? payment.paymentMode : 'CASH';
       });
       setCustomAmounts(amounts);
+      setPaidAmounts(paid);
+      setPaymentModes(modes);
 
       // Sync local chit lift winner
       const currentWinner = members.find(m => m.liftedMonths?.includes(selectedMonth));
@@ -1176,9 +1330,14 @@ function DashboardContent() {
 
     members.forEach(m => {
       const payment = m.payments?.find((p: any) => p.month === selectedMonth);
-      if (payment && payment.status === 'PAID') {
+      const isPaid = payment?.status === 'PAID';
+      if (isPaid) {
         paidCount++;
-        totalCollected += payment.amount || selectedGroup?.monthlyContribution || 5000;
+      }
+      if (payment?.paidAmount !== null && payment?.paidAmount !== undefined) {
+        totalCollected += Number(payment.paidAmount) || 0;
+      } else if (isPaid) {
+        totalCollected += Number(payment.amount) || selectedGroup?.monthlyContribution || 0;
       }
     });
 
@@ -1249,6 +1408,7 @@ function DashboardContent() {
       calculationType: formData.get('calculationType'),
       startBid: formData.get('startBid'),
       commissionPct: formData.get('commissionPct'),
+      dueDay: formData.get('dueDay'),
       manualSchedule,
     };
     try {
@@ -1285,42 +1445,84 @@ function DashboardContent() {
             {!selectedGroup ? (
               <motion.div
                 key="catalog"
-                initial={{ opacity: 0, y: 15 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -15 }}
-                className="space-y-8"
+                exit={{ opacity: 0, y: -12 }}
+                className="space-y-5 sm:space-y-6"
               >
-                {/* Catalog Header */}
-                <motion.div
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="bg-white rounded-[24px] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6 border border-slate-200 shadow-sm"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1 flex items-center gap-2">
-                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                      Agent Workspace
-                    </p>
-                    <h1 className="text-3xl font-black text-slate-900 tracking-tight">
-                      Groups &amp; Payments
+                {/* Mobile Compact Catalog Header */}
+                <div className="flex items-center justify-between gap-3 lg:hidden">
+                  <div>
+                    <h1 className="text-xl font-extrabold tracking-tight text-[#181A20]">
+                      My Chit Groups
                     </h1>
-                    <p className="text-slate-500 mt-2 text-sm font-medium">
-                      Create groups, track payments, and manage your members from one unified dashboard.
+                    <p className="text-xs font-semibold text-[#686B78]">
+                      Tap a group to collect or track dues
                     </p>
                   </div>
-                  <button type="button" onClick={openCreateGroupModal} className="btn-primary w-full sm:w-auto shrink-0 shadow-blue-500/10">
+                  <button
+                    type="button"
+                    onClick={openCreateGroupModal}
+                    className="h-9 px-4 rounded-full bg-[#FF5200] hover:bg-[#E64A00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs shadow-[#FF5200]/20 shrink-0 cursor-pointer"
+                  >
+                    <Plus size={15} />
+                    New
+                  </button>
+                </div>
+
+                {/* Mobile Compact 3-Metric Strip */}
+                {!isLoadingGroups && groups.length > 0 && (
+                  <div className="grid grid-cols-3 divide-x divide-slate-100 rounded-[20px] bg-white border border-[#ECEEF2] p-3.5 text-center shadow-xs lg:hidden">
+                    <div className="pr-2">
+                      <p className="text-[11px] font-bold text-[#686B78]">Groups</p>
+                      <p className="text-sm font-extrabold text-[#181A20] mt-0.5 tabular-nums">{globalStats.totalGroups}</p>
+                    </div>
+                    <div className="px-2">
+                      <p className="text-[11px] font-bold text-[#686B78]">Members</p>
+                      <p className="text-sm font-extrabold text-[#181A20] mt-0.5 tabular-nums">{globalStats.totalMembers}</p>
+                    </div>
+                    <div className="pl-2">
+                      <p className="text-[11px] font-bold text-[#686B78]">Pool</p>
+                      <p className="text-sm font-extrabold text-[#FF5200] mt-0.5 tabular-nums truncate">{formatCurrency(globalStats.totalFunds)}</p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Desktop Catalog Clean White Header */}
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="hidden lg:flex rounded-[22px] bg-white border border-[#ECEEF2] p-6 items-center justify-between gap-4 shadow-[0_2px_10px_rgba(17,24,39,0.03)]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF3EC] px-3 py-1 text-[11px] font-extrabold text-[#FF5200]">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#FF5200]" />
+                      Agent Workspace
+                    </span>
+                    <h1 className="mt-2.5 text-3xl font-extrabold tracking-tight text-[#181A20]">
+                      Groups &amp; Payments
+                    </h1>
+                    <p className="text-[#686B78] mt-1 text-sm font-medium max-w-xl">
+                      Manage chit groups, collect monthly installments, and notify members in one tap.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openCreateGroupModal}
+                    className="h-12 px-5 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm shadow-[#FF5200]/20 transition-all active:scale-[0.98] shrink-0 cursor-pointer"
+                  >
                     <Plus size={18} />
-                    New group
+                    New Group
                   </button>
                 </motion.div>
 
-                {/* --- Global Analytics Cards --- */}
+                {/* --- Desktop Global Analytics Cards --- */}
                 {!isLoadingGroups && groups.length > 0 && (
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                    <AdminStatCard label="Total groups" value={globalStats.totalGroups} icon={Layers} tone="blue" delay={0.05} />
-                    <AdminStatCard label="Total members" value={globalStats.totalMembers} icon={Users} tone="indigo" delay={0.1} />
-                    <AdminStatCard label="Funds managed" value={formatCurrency(globalStats.totalFunds)} icon={IndianRupee} tone="blue" delay={0.15} />
-                    <AdminStatCard label="Fill rate" value={`${globalStats.fillRate}%`} icon={Percent} tone="indigo" delay={0.2} />
+                  <div className="hidden lg:grid grid-cols-4 gap-3">
+                    <AdminStatCard label="Total groups" value={globalStats.totalGroups} icon={Layers} tone="orange" delay={0.04} />
+                    <AdminStatCard label="Total members" value={globalStats.totalMembers} icon={Users} tone="white" delay={0.08} />
+                    <AdminStatCard label="Funds managed" value={formatCurrency(globalStats.totalFunds)} icon={IndianRupee} tone="orange" delay={0.12} />
+                    <AdminStatCard label="Fill rate" value={`${globalStats.fillRate}%`} icon={Percent} tone="white" delay={0.16} />
                   </div>
                 )}
 
@@ -1328,32 +1530,34 @@ function DashboardContent() {
                 {isLoadingGroups ? (
                   <GroupsCatalogSkeleton />
                 ) : groups.length === 0 ? (
-                  <div className="border-2 border-dashed border-slate-200 rounded-2xl p-12 sm:p-16 text-center space-y-4 bg-white">
-                    <Layers size={44} className="text-slate-300 mx-auto" />
-                    <h3 className="text-lg font-bold text-slate-800">No active chit groups</h3>
-                    <p className="text-slate-500 text-sm max-w-sm mx-auto leading-relaxed">
-                      You haven't created any groups yet. Click the button above to launch your first Chit Fund group.
+                  <div className="border-2 border-dashed border-[#ECEEF2] rounded-[22px] p-12 sm:p-16 text-center space-y-3 bg-white shadow-xs">
+                    <div className="w-14 h-14 rounded-2xl bg-[#FFF3EC] text-[#FF5200] flex items-center justify-center mx-auto">
+                      <Layers size={28} />
+                    </div>
+                    <h3 className="text-lg font-extrabold text-[#181A20]">No active chit groups</h3>
+                    <p className="text-[#686B78] text-sm max-w-sm mx-auto leading-relaxed">
+                      You haven&apos;t created any groups yet. Tap &ldquo;New Group&rdquo; above to launch your first chit group.
                     </p>
                   </div>
                 ) : (
-                  <div className="space-y-6">
+                  <div className="space-y-4">
                     {/* Groups Search Bar */}
                     <div className="relative">
-                      <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400">
-                        <Search size={18} />
+                      <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-[#686B78]">
+                        <Search size={17} />
                       </span>
                       <input
                         type="text"
                         value={groupSearchQuery}
                         onChange={(e) => setGroupSearchQuery(e.target.value)}
-                        placeholder="Search groups by name, pool size, or monthly contribution..."
-                        className="w-full h-12 pl-11 pr-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-sm font-semibold transition-all shadow-sm"
+                        placeholder="Search groups by name, pool size, or monthly amount..."
+                        className="w-full h-12 pl-11 pr-16 rounded-2xl border border-[#ECEEF2] bg-white focus:outline-none focus:border-[#FF5200] focus:ring-3 focus:ring-[#FF5200]/15 text-sm font-semibold text-[#181A20] placeholder:text-slate-400 transition-all shadow-xs"
                       />
                       {groupSearchQuery && (
                         <button
                           type="button"
                           onClick={() => setGroupSearchQuery('')}
-                          className="absolute inset-y-0 right-0 pr-4 flex items-center text-xs font-black text-blue-600 hover:text-blue-700"
+                          className="absolute inset-y-0 right-0 pr-4 flex items-center text-xs font-extrabold text-[#FF5200] hover:underline cursor-pointer"
                         >
                           Clear
                         </button>
@@ -1361,97 +1565,128 @@ function DashboardContent() {
                     </div>
 
                     {filteredGroups.length === 0 ? (
-                      <div className="text-center py-12 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800">
-                        <p className="text-slate-500 font-medium text-sm">No chit groups matched &quot;{groupSearchQuery}&quot;</p>
+                      <div className="text-center py-12 bg-white rounded-[22px] border border-[#ECEEF2] shadow-xs">
+                        <p className="text-[#686B78] font-semibold text-sm">No chit groups matched &quot;{groupSearchQuery}&quot;</p>
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                        {filteredGroups.map((group, idx) => (
-                          <motion.div
-                            key={group.id}
-                            initial={{ opacity: 0, y: 12 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ delay: 0.08 + idx * 0.04 }}
-                            whileHover={{ y: -3 }}
-                            className="bg-white rounded-[24px] border border-slate-200 shadow-sm hover:shadow-md hover:border-blue-200 transition-all duration-200 flex flex-col overflow-hidden group"
-                          >
-                            <div className="p-5 sm:p-6 flex-1 flex flex-col">
-                              <div className="flex items-start justify-between gap-2 mb-4">
-                                <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                                  <Layers size={22} strokeWidth={2} />
-                                </div>
-                                <div className="flex gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      downloadGroupSchedulePDF(group);
-                                    }}
-                                    className="p-2 rounded-lg hover:bg-blue-50 text-slate-400 hover:text-blue-600 transition-colors"
-                                    title="Download Scheme PDF"
-                                  >
-                                    <Download size={16} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openEditGroupModal(group);
-                                    }}
-                                    className="p-2 rounded-lg hover:bg-slate-50 text-slate-400 hover:text-blue-600 transition-colors"
-                                    title="Edit"
-                                  >
-                                    <Edit3 size={16} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setGroupToDelete(group);
-                                    }}
-                                    className="p-2 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-600 transition-colors"
-                                    title="Delete"
-                                  >
-                                    <Trash2 size={16} />
-                                  </button>
-                                </div>
-                              </div>
-                              <h3 className="text-xl font-bold text-slate-900 line-clamp-2 leading-tight mb-5">{group.name}</h3>
+                        {filteredGroups.map((group, idx) => {
+                          const memberCount = group._count?.members || 0;
+                          const limit = group.membersLimit || 1;
+                          const fillPct = Math.min(Math.round((memberCount / limit) * 100), 100);
+                          const isFull = memberCount >= limit;
 
-                              <div className="grid grid-cols-2 gap-x-4 gap-y-5 mt-auto text-sm">
-                                <div>
-                                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Pool Value</p>
-                                  <p className="font-black text-slate-900">{formatCurrency(group.totalAmount)}</p>
+                          return (
+                            <motion.div
+                              key={group.id}
+                              initial={{ opacity: 0, y: 10 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ delay: 0.04 + idx * 0.03 }}
+                              className="bg-white rounded-[22px] border border-[#ECEEF2] shadow-[0_2px_10px_rgba(17,24,39,0.03)] hover:shadow-md hover:border-[#FFD9C4] transition-all duration-200 flex flex-col overflow-hidden group"
+                            >
+                              <div className="p-4 sm:p-5 flex-1 flex flex-col">
+                                <div className="flex items-start justify-between gap-2 mb-3.5">
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <div className="w-11 h-11 rounded-2xl bg-[#FFF3EC] border border-[#FFD9C4] flex items-center justify-center text-[#FF5200] font-extrabold text-base shrink-0">
+                                      {group.name.charAt(0).toUpperCase()}
+                                    </div>
+                                    <div className="min-w-0">
+                                      <h3 className="text-base sm:text-lg font-extrabold text-[#181A20] truncate leading-tight">
+                                        {group.name}
+                                      </h3>
+                                      <span
+                                        className={cn(
+                                          'inline-flex items-center mt-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold',
+                                          isFull
+                                            ? 'bg-emerald-50 text-emerald-700'
+                                            : 'bg-[#FFF3EC] text-[#D94300]'
+                                        )}
+                                      >
+                                        {memberCount}/{limit} filled
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        downloadGroupSchedulePDF(group);
+                                      }}
+                                      className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 flex items-center justify-center transition-colors cursor-pointer"
+                                      title="Download Scheme PDF"
+                                    >
+                                      <Download size={14} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openEditGroupModal(group);
+                                      }}
+                                      className="w-8 h-8 rounded-xl bg-[#F4F5F7] text-[#686B78] hover:bg-[#FFF3EC] hover:text-[#FF5200] flex items-center justify-center transition-colors cursor-pointer"
+                                      title="Edit"
+                                    >
+                                      <Edit3 size={14} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setGroupToDelete(group);
+                                      }}
+                                      className="w-8 h-8 rounded-xl bg-[#F4F5F7] text-[#686B78] hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
+                                      title="Delete"
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
                                 </div>
-                                <div>
-                                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Monthly</p>
-                                  <p className="font-black text-slate-900">{formatCurrency(group.monthlyContribution)}</p>
+
+                                <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[#F8F9FB] border border-[#ECEEF2] p-3 mt-auto">
+                                  <div>
+                                    <p className="text-[10px] font-bold text-[#686B78] uppercase">Pool</p>
+                                    <p className="text-xs sm:text-sm font-extrabold text-[#181A20] tabular-nums mt-0.5 truncate">
+                                      {formatCurrency(group.totalAmount)}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-[10px] font-bold text-[#686B78] uppercase">Monthly</p>
+                                    <p className="text-xs sm:text-sm font-extrabold text-[#181A20] tabular-nums mt-0.5 truncate">
+                                      {formatCurrency(group.monthlyContribution)}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-[10px] font-bold text-[#686B78] uppercase">Cycle</p>
+                                    <p className="text-xs sm:text-sm font-extrabold text-[#FF5200] mt-0.5">
+                                      {group.duration} mo
+                                    </p>
+                                  </div>
                                 </div>
-                                <div>
-                                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Duration</p>
-                                  <p className="font-semibold text-slate-700">{group.duration} mo</p>
-                                </div>
-                                <div>
-                                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Members</p>
-                                  <p className="font-semibold text-slate-700">
-                                    <span className={group._count?.members === group.membersLimit ? 'text-emerald-600 font-bold' : 'text-blue-600 font-bold'}>
-                                      {group._count?.members || 0}
-                                    </span> / {group.membersLimit}
-                                  </p>
+
+                                <div className="mt-3">
+                                  <div className="w-full h-1.5 bg-[#F4F5F7] rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full bg-[#FF5200]"
+                                      style={{ width: `${fillPct}%` }}
+                                    />
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                            <div className="border-t border-slate-100 p-2 bg-slate-50/50">
-                              <button
-                                type="button"
-                                onClick={() => router.push('/admin/dashboard?group=' + getGroupSlug(group))}
-                                className="w-full py-2.5 flex items-center justify-center gap-2 text-sm font-bold text-slate-600 group-hover:text-blue-600 group-hover:bg-white rounded-xl transition-all"
-                              >
-                                Manage Group <ChevronRight size={16} />
-                              </button>
-                            </div>
-                          </motion.div>
-                        ))}
+
+                              <div className="px-4 pb-4 pt-0">
+                                <button
+                                  type="button"
+                                  onClick={() => router.push('/admin/dashboard?group=' + getGroupSlug(group))}
+                                  className="w-full h-10 flex items-center justify-center gap-1.5 text-xs font-extrabold text-[#FF5200] bg-[#FFF3EC] group-hover:bg-[#FF5200] group-hover:text-white rounded-2xl transition-all cursor-pointer"
+                                >
+                                  Manage Group <ChevronRight size={15} />
+                                </button>
+                              </div>
+                            </motion.div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -1462,64 +1697,118 @@ function DashboardContent() {
               // ---------------- SELECTED GROUP ACTIONS CONSOLE ----------------
               <motion.div
                 key="group-workspace"
-                initial={{ opacity: 0, y: 15 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -15 }}
-                className="space-y-5 sm:space-y-6 min-w-0"
+                exit={{ opacity: 0, y: -12 }}
+                className="space-y-4 sm:space-y-5 min-w-0"
               >
-                <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-slate-200 shadow-sm">
-                  <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="space-y-4">
+                {/* Mobile Ultra-Clean Compact Header & Tabs */}
+                <div className="lg:hidden bg-white rounded-[20px] p-3 border border-[#ECEEF2] shadow-xs space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={goBackToGroups}
+                        aria-label="All groups"
+                        className="w-8 h-8 rounded-full bg-[#F4F5F7] text-[#181A20] flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <ArrowLeft size={15} />
+                      </button>
+                      <div className="min-w-0">
+                        <h1 className="text-sm font-extrabold text-[#181A20] truncate leading-tight">
+                          {selectedGroup.name}
+                        </h1>
+                        <p className="text-[11px] font-semibold text-[#686B78] truncate tabular-nums">
+                          {formatCurrency(selectedGroup.totalAmount)} · {formatCurrency(selectedGroup.monthlyContribution)}/mo · {selectedGroup.duration}m
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => downloadGroupSchedulePDF(selectedGroup)}
+                      title="Download Scheme PDF"
+                      aria-label="Download Scheme PDF"
+                      className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <Download size={14} />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 p-1 bg-[#F4F5F7] rounded-xl">
+                    {(['payments', 'members'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setActiveTab(tab)}
+                        className={cn(
+                          'py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer',
+                          activeTab === tab ? 'bg-[#FF5200] text-white shadow-xs' : 'text-[#686B78]'
+                        )}
+                      >
+                        {tab === 'payments' ? 'Payments' : 'Members'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Desktop Group Header */}
+                <div className="hidden lg:block bg-white rounded-[22px] p-6 border border-[#ECEEF2] shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
+                  <div className="flex flex-row items-center justify-between gap-4">
+                    <div className="space-y-3.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={goBackToGroups}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 text-xs sm:text-sm font-semibold hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 transition-all whitespace-nowrap relative z-10"
+                          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-[#F4F5F7] border border-[#ECEEF2] text-[#181A20] text-xs font-bold hover:bg-[#FFF3EC] hover:text-[#FF5200] hover:border-[#FFD9C4] transition-all whitespace-nowrap cursor-pointer"
                         >
                           <ArrowLeft size={14} />
-                          <span>Back to groups</span>
+                          <span>All Groups</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => downloadGroupSchedulePDF(selectedGroup)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs sm:text-sm font-bold hover:bg-emerald-100 transition-all whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-extrabold hover:bg-emerald-100 transition-all whitespace-nowrap cursor-pointer"
                         >
                           <Download size={14} />
-                          <span className="hidden sm:inline">Download Scheme PDF</span>
-                          <span className="sm:hidden">Scheme PDF</span>
+                          <span>Scheme PDF</span>
                         </button>
                       </div>
 
-                      <div className="min-w-0 flex items-start gap-3 sm:gap-4">
-                        <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0 mt-0.5 sm:mt-0">
-                          <Layers size={20} strokeWidth={2} className="sm:w-[22px] sm:h-[22px]" />
+                      <div className="min-w-0 flex items-center gap-3.5">
+                        <div className="w-12 h-12 rounded-2xl bg-[#FF5200] flex items-center justify-center text-white font-extrabold text-lg shrink-0 shadow-sm shadow-[#FF5200]/20">
+                          {selectedGroup.name.charAt(0).toUpperCase()}
                         </div>
                         <div className="min-w-0">
-                          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 leading-tight tracking-tight truncate">
+                          <h1 className="text-2xl font-extrabold text-[#181A20] leading-tight tracking-tight truncate">
                             {selectedGroup.name}
                           </h1>
-                          <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-4 gap-y-1 mt-1 sm:mt-1.5">
-                            <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 whitespace-nowrap">{formatCurrency(selectedGroup.totalAmount)} pool</span>
-                            <span className="text-slate-300 hidden sm:inline">·</span>
-                            <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 whitespace-nowrap">{formatCurrency(selectedGroup.monthlyContribution)}/mo</span>
-                            <span className="text-slate-300 hidden sm:inline">·</span>
-                            <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 whitespace-nowrap">{selectedGroup.duration} months</span>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            <span className="text-[11px] font-bold bg-[#F4F5F7] text-[#686B78] px-2.5 py-0.5 rounded-full tabular-nums">
+                              {formatCurrency(selectedGroup.totalAmount)} pool
+                            </span>
+                            <span className="text-[11px] font-bold bg-[#FFF3EC] text-[#FF5200] px-2.5 py-0.5 rounded-full tabular-nums">
+                              {formatCurrency(selectedGroup.monthlyContribution)}/mo
+                            </span>
+                            <span className="text-[11px] font-bold bg-[#F4F5F7] text-[#181A20] px-2.5 py-0.5 rounded-full">
+                              {selectedGroup.duration} mo
+                            </span>
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex w-full lg:w-auto p-1 bg-slate-100 rounded-xl border border-slate-200">
+                    <div className="flex w-auto p-1 bg-[#F4F5F7] rounded-2xl border border-[#ECEEF2]">
                       {(['payments', 'members'] as const).map((tab) => (
                         <button
                           key={tab}
                           type="button"
                           onClick={() => setActiveTab(tab)}
                           className={cn(
-                            'flex-1 lg:flex-none px-5 py-2.5 rounded-[10px] text-xs font-bold uppercase tracking-wider transition-all duration-200',
+                            'px-6 py-2.5 rounded-xl text-xs font-extrabold transition-all duration-200 cursor-pointer',
                             activeTab === tab
-                              ? 'bg-white text-blue-700 shadow-sm'
-                              : 'text-slate-500 hover:text-slate-700'
+                              ? 'bg-[#FF5200] text-white shadow-sm'
+                              : 'text-[#686B78] hover:text-[#181A20]'
                           )}
                         >
                           {tab === 'payments' ? 'Payments' : 'Members'}
@@ -1531,45 +1820,119 @@ function DashboardContent() {
 
                 {/* ---------------- PAYMENTS TRACKER TAB ---------------- */}
                 {activeTab === 'payments' && (
-                  <div className="space-y-4 sm:space-y-5">
-                    <div className="bg-white rounded-[24px] border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="space-y-3 sm:space-y-4">
+                    {/* Mobile Clean 2-Line Month & Collection Bar (No Wrapping/Truncation) */}
+                    <div className="lg:hidden bg-white rounded-[18px] border border-[#ECEEF2] px-3 py-2.5 shadow-xs space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={selectedMonth <= 1}
+                            onClick={() => setSelectedMonth((m) => Math.max(1, m - 1))}
+                            className="w-7 h-7 rounded-lg bg-[#F4F5F7] text-[#181A20] font-extrabold text-sm flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                            aria-label="Previous month"
+                          >
+                            ‹
+                          </button>
+                          <span className="px-2.5 py-1 rounded-lg bg-[#FFF3EC] text-[#FF5200] text-xs font-extrabold whitespace-nowrap">
+                            Month {selectedMonth}/{selectedGroup.duration}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={selectedMonth >= selectedGroup.duration}
+                            onClick={() => setSelectedMonth((m) => Math.min(selectedGroup.duration, m + 1))}
+                            className="w-7 h-7 rounded-lg bg-[#F4F5F7] text-[#181A20] font-extrabold text-sm flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                            aria-label="Next month"
+                          >
+                            ›
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setShowMobileTools((v) => !v)}
+                          className={cn(
+                            'h-7 px-2.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 border shrink-0 cursor-pointer',
+                            showMobileTools
+                              ? 'bg-[#FF5200] text-white border-[#FF5200]'
+                              : 'bg-[#F8F9FB] text-[#181A20] border-[#ECEEF2]'
+                          )}
+                        >
+                          <Trophy size={11} />
+                          {showMobileTools ? 'Hide Tools' : 'Auction & Tools'}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
+                        <span className="font-extrabold text-emerald-700 tabular-nums">
+                          Collected: {formatCurrency(stats.totalCollected)}
+                        </span>
+                        <span className="font-semibold text-[#686B78] tabular-nums">
+                          {stats.paidCount}/{stats.totalMembers} paid · {stats.pendingCount} due
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className={cn(showMobileTools ? 'block' : 'hidden lg:block', 'bg-white rounded-[22px] border border-[#ECEEF2] shadow-[0_2px_10px_rgba(17,24,39,0.03)] p-4 sm:p-5 space-y-4')}>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                         {/* Active Month Selector */}
                         <div className="flex flex-col gap-1.5">
-                          <span className="text-xs font-bold text-slate-600 flex items-center gap-2">
-                            <Calendar size={16} className="text-blue-600" /> Active month
+                          <span className="text-xs font-bold text-[#181A20] flex items-center gap-1.5">
+                            <Calendar size={15} className="text-[#FF5200]" /> Active month
                           </span>
-                          <CustomSelect
-                            value={String(selectedMonth)}
-                            onChange={(val) => setSelectedMonth(Number(val))}
-                            options={Array.from({ length: selectedGroup.duration }, (_, i) => ({
-                              value: String(i + 1),
-                              label: `Month ${i + 1}`,
-                            }))}
-                          />
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={selectedMonth <= 1}
+                              onClick={() => setSelectedMonth((m) => Math.max(1, m - 1))}
+                              className="w-10 h-11 rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] text-[#181A20] font-extrabold text-sm flex items-center justify-center disabled:opacity-40 hover:bg-slate-100 cursor-pointer shrink-0"
+                              aria-label="Previous month"
+                            >
+                              ‹
+                            </button>
+                            <div className="flex-1 min-w-0">
+                              <CustomSelect
+                                value={String(selectedMonth)}
+                                onChange={(val) => setSelectedMonth(Number(val))}
+                                options={Array.from({ length: selectedGroup.duration }, (_, i) => ({
+                                  value: String(i + 1),
+                                  label: `Month ${i + 1}`,
+                                }))}
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={selectedMonth >= selectedGroup.duration}
+                              onClick={() => setSelectedMonth((m) => Math.min(selectedGroup.duration, m + 1))}
+                              className="w-10 h-11 rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] text-[#181A20] font-extrabold text-sm flex items-center justify-center disabled:opacity-40 hover:bg-slate-100 cursor-pointer shrink-0"
+                              aria-label="Next month"
+                            >
+                              ›
+                            </button>
+                          </div>
                         </div>
 
                         {/* Lifted Amount Input */}
                         <div className="flex flex-col gap-1.5">
-                          <span className="text-xs font-bold text-slate-600 flex items-center gap-2">
-                            <IndianRupee size={16} className="text-indigo-600" /> Lifted Amount (₹)
+                          <span className="text-xs font-bold text-[#181A20] flex items-center gap-1.5">
+                            <IndianRupee size={15} className="text-[#FF5200]" /> Lifted Amount (₹)
                           </span>
                           <div className="relative flex items-center">
-                            <span className="absolute left-3 text-xs font-bold text-slate-400 pointer-events-none">₹</span>
+                            <span className="absolute left-3.5 text-xs font-extrabold text-[#686B78] pointer-events-none">₹</span>
                             <input
                               type="number"
                               value={liftAmountInput}
                               onChange={(e) => setLiftAmountInput(e.target.value)}
-                              placeholder="Enter exact prize payout"
-                              className="w-full h-[42px] pl-7 pr-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                              placeholder="Enter prize payout"
+                              className="w-full h-11 pl-8 pr-3.5 rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] text-sm font-bold text-[#181A20] focus:bg-white focus:border-[#FF5200] focus:outline-none focus:ring-3 focus:ring-[#FF5200]/15 tabular-nums"
                             />
                           </div>
                         </div>
 
                         {/* Winner Selection dropdown */}
                         <div className="flex flex-col gap-1.5">
-                          <span className="text-xs font-bold text-slate-600 flex items-center gap-2">
-                            <TrendingUp size={16} className="text-amber-600" /> Winner member
+                          <span className="text-xs font-bold text-[#181A20] flex items-center gap-1.5">
+                            <TrendingUp size={15} className="text-amber-600" /> Winner member
                           </span>
                           {liftAmountInput && Number(liftAmountInput) > 0 ? (
                             <CustomSelect
@@ -1581,23 +1944,21 @@ function DashboardContent() {
                               ]}
                             />
                           ) : (
-                            <div className="h-[42px] px-3.5 flex items-center rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-400">
+                            <div className="h-11 px-3.5 flex items-center rounded-2xl bg-[#F8F9FB] border border-[#E2E5EC] text-xs font-semibold text-slate-400">
                               Enter lift amount first
                             </div>
                           )}
                         </div>
                       </div>
 
-
-
-                      <div className="grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 border-t border-slate-100 pt-3.5">
                         <button
                           type="button"
                           onClick={exportToCSV}
-                          className="flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-50 text-sm font-semibold text-emerald-700"
+                          className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm font-extrabold text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
                         >
-                          <Download size={16} />
-                          Ledger
+                          <Download size={15} />
+                          <span>CSV</span>
                         </button>
                         <button
                           type="button"
@@ -1620,10 +1981,28 @@ function DashboardContent() {
                               setIsReminding(false);
                             }
                           }}
-                          className="flex h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-semibold text-white disabled:opacity-50"
+                          className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-xs sm:text-sm font-extrabold text-white shadow-sm shadow-[#FF5200]/20 disabled:opacity-50 transition-all cursor-pointer"
                         >
-                          {isReminding ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
-                          Remind {stats.pendingCount || ''}
+                          {isReminding ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
+                          <span>Remind {stats.pendingCount || ''}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsQueueOpen(true)}
+                          disabled={!selectedGroup || stats.pendingCount === 0}
+                          className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-[#25D366] hover:bg-[#1FB858] text-xs sm:text-sm font-extrabold text-white disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          <MessageCircle size={15} />
+                          <span>WA Queue</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsMatrixOpen(true)}
+                          disabled={!selectedGroup || members.length === 0}
+                          className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-[#FFF3EC] border border-[#FFD9C4] text-xs sm:text-sm font-extrabold text-[#FF5200] hover:bg-[#FFE6D6] disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          <Grid3X3 size={15} />
+                          <span>Matrix</span>
                         </button>
                         <button
                           type="button"
@@ -1638,54 +2017,52 @@ function DashboardContent() {
                             await navigator.clipboard.writeText(lines.join('\n'));
                             toast.success(`Copied ${lines.length} unpaid member${lines.length === 1 ? '' : 's'}`);
                           }}
-                          className="flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800"
+                          className="col-span-2 sm:col-span-1 flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-[#ECEEF2] bg-[#F8F9FB] hover:bg-[#F4F5F7] text-xs sm:text-sm font-bold text-[#181A20] transition-colors cursor-pointer"
                         >
-                          <Copy size={16} />
-                          Copy unpaid
+                          <Copy size={15} />
+                          <span>Copy</span>
                         </button>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                      <AdminMetricCard label="Enrolled" value={stats.totalMembers} icon={Users} iconClassName="bg-blue-50 text-blue-600" delay={0.05} />
-                      <AdminMetricCard label="Paid" value={stats.paidCount} icon={CheckCircle2} iconClassName="bg-emerald-50 text-emerald-600" delay={0.1} />
-                      <AdminMetricCard label="Pending" value={stats.pendingCount} icon={Clock} iconClassName="bg-amber-50 text-amber-600" delay={0.15} />
-                      <AdminMetricCard label={`Collected M${selectedMonth}`} value={formatCurrency(stats.totalCollected)} icon={IndianRupee} iconClassName="bg-indigo-50 text-indigo-600" delay={0.2} />
+                    <div className="hidden lg:grid grid-cols-4 gap-3">
+                      <AdminMetricCard label="Enrolled" value={stats.totalMembers} icon={Users} iconClassName="bg-[#FFF3EC] text-[#FF5200]" delay={0.04} />
+                      <AdminMetricCard label="Paid" value={stats.paidCount} icon={CheckCircle2} iconClassName="bg-emerald-50 text-emerald-700" delay={0.08} />
+                      <AdminMetricCard label="Pending" value={stats.pendingCount} icon={Clock} iconClassName="bg-[#FFF3EC] text-[#D94300]" delay={0.12} />
+                      <AdminMetricCard label={`Collected M${selectedMonth}`} value={formatCurrency(stats.totalCollected)} icon={IndianRupee} iconClassName="bg-[#FFF3EC] text-[#FF5200]" delay={0.16} />
                     </div>
 
                     {/* Search & Filter Toolbar */}
-                    <div className="flex flex-col sm:flex-row gap-3 items-center justify-between bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                      {/* Search Bar */}
+                    <div className="flex flex-col sm:flex-row gap-3 items-center justify-between bg-white p-3.5 rounded-[22px] border border-[#ECEEF2] shadow-xs">
                       <div className="relative w-full sm:max-w-xs">
-                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#686B78]" size={15} />
                         <input
                           type="text"
                           placeholder="Search members..."
                           value={memberSearchQuery}
                           onChange={(e) => setMemberSearchQuery(e.target.value)}
-                          className="w-full h-10 pl-10 pr-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all shadow-inner"
+                          className="w-full h-10 pl-10 pr-12 rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] text-xs font-semibold text-[#181A20] focus:outline-none focus:bg-white focus:border-[#FF5200]"
                         />
                         {memberSearchQuery && (
                           <button
                             type="button"
                             onClick={() => setMemberSearchQuery('')}
-                            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400 hover:text-slate-600 uppercase tracking-wider"
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-extrabold text-[#FF5200]"
                           >
                             Clear
                           </button>
                         )}
                       </div>
 
-                      {/* Payment Filter Segmented Tabs */}
-                      <div className="flex bg-slate-50 dark:bg-slate-950 p-1 rounded-xl border border-slate-100 dark:border-slate-900 w-full sm:w-auto">
+                      <div className="flex bg-[#F4F5F7] p-1 rounded-2xl w-full sm:w-auto gap-1">
                         <button
                           type="button"
                           onClick={() => setPaymentFilter('ALL')}
                           className={cn(
-                            "flex-1 sm:flex-initial h-8 px-4 rounded-lg text-xs font-bold transition-all uppercase tracking-wider",
+                            'flex-1 sm:flex-initial h-8 px-3.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap',
                             paymentFilter === 'ALL'
-                              ? "bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 shadow-sm border border-slate-200/50 dark:border-slate-700/50"
-                              : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                              ? 'bg-[#FF5200] text-white shadow-xs'
+                              : 'text-[#686B78] hover:text-[#181A20]'
                           )}
                         >
                           All ({members.length})
@@ -1694,325 +2071,410 @@ function DashboardContent() {
                           type="button"
                           onClick={() => setPaymentFilter('PAID')}
                           className={cn(
-                            "flex-1 sm:flex-initial h-8 px-4 rounded-lg text-xs font-bold transition-all uppercase tracking-wider",
+                            'flex-1 sm:flex-initial h-8 px-3.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap',
                             paymentFilter === 'PAID'
-                              ? "bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900/30 shadow-sm"
-                              : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'text-[#686B78] hover:text-[#181A20]'
                           )}
                         >
-                          Paid ({members.filter(m => m.payments?.some((p: any) => p.month === selectedMonth && p.status === 'PAID')).length})
+                          Paid ({members.filter((m) => m.payments?.some((p: any) => p.month === selectedMonth && p.status === 'PAID')).length})
                         </button>
                         <button
                           type="button"
                           onClick={() => setPaymentFilter('PENDING')}
                           className={cn(
-                            "flex-1 sm:flex-initial h-8 px-4 rounded-lg text-xs font-bold transition-all uppercase tracking-wider",
+                            'flex-1 sm:flex-initial h-8 px-3.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap',
                             paymentFilter === 'PENDING'
-                              ? "bg-amber-50 dark:bg-amber-950/20 text-amber-600 dark:text-amber-400 border border-amber-100 dark:border-amber-900/30 shadow-sm"
-                              : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                              ? 'bg-[#FF5200] text-white shadow-xs'
+                              : 'text-[#686B78] hover:text-[#181A20]'
                           )}
                         >
-                          Pending ({members.filter(m => !m.payments?.some((p: any) => p.month === selectedMonth && p.status === 'PAID')).length})
+                          Pending ({members.filter((m) => !m.payments?.some((p: any) => p.month === selectedMonth && p.status === 'PAID')).length})
                         </button>
                       </div>
                     </div>
 
-                    <div className="hidden lg:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse min-w-[640px]">
-                          <thead>
-                            <tr className="border-b border-slate-100 bg-slate-50/80">
-                              <th className="px-4 lg:px-6 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Member</th>
-                              <th className="px-4 lg:px-6 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Chit lifted</th>
-                              <th className="px-4 lg:px-6 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Due (₹)</th>
-                              <th className="px-4 lg:px-6 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {isLoadingMembers ? (
-                              <tr>
-                                <td colSpan={4} className="p-4">
-                                  <PaymentsTableSkeleton rows={4} />
-                                </td>
-                              </tr>
-                            ) : members.length === 0 ? (
-                              <tr>
-                                <td colSpan={4} className="py-20 text-center">
-                                  <p className="text-xs font-bold text-slate-400 uppercase tracking-wider italic">No members in this group yet</p>
-                                </td>
-                              </tr>
-                            ) : filteredMembers.length === 0 ? (
-                              <tr>
-                                <td colSpan={4} className="py-20 text-center">
-                                  <p className="text-xs font-bold text-slate-400 uppercase tracking-wider italic">No members match the selected filter</p>
-                                </td>
-                              </tr>
-                            ) : filteredMembers.map((member) => {
-                              const payment = member.payments?.find((p: any) => p.month === selectedMonth);
-                              const isPaid = payment?.status === 'PAID';
-                              const isEditingAmount = editingAmountUserId === member.id;
-
-                              return (
-                                <tr key={member.membershipId || member.id} className="hover:bg-slate-50 transition-colors">
-                                  <td className="px-4 lg:px-6 py-3">
-                                    <div className="flex items-center gap-3">
-                                      <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white text-xs font-black flex items-center justify-center">
-                                        {member.name.charAt(0).toUpperCase()}
-                                      </div>
-                                      <div>
-                                        <p className="text-sm font-bold text-slate-800 dark:text-white">{member.name}</p>
-                                        <p className="text-[10px] text-slate-400 font-bold mt-0.5">{member.phone}</p>
-                                      </div>
-                                    </div>
-                                  </td>
-                                  <td className="px-4 lg:px-6 py-3">
-                                    {member.liftedMonths && member.liftedMonths.length > 0 ? (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400 border border-amber-500/20">
-                                        🏆 Month {member.liftedMonths.join(', ')}
-                                      </span>
-                                    ) : (
-                                      <span className="text-xs text-slate-400 font-bold">-</span>
-                                    )}
-                                  </td>
-                                  <td className="px-4 lg:px-6 py-3">
-                                    <div className="flex items-center gap-2.5">
-                                      {(() => {
-                                        const dbValue = payment?.amount || selectedGroup.monthlyContribution;
-                                        const currentInputValue = customAmounts[member.membershipId || member.id] !== undefined ? customAmounts[member.membershipId || member.id] : dbValue.toString();
-                                        const isWinner = member.liftedMonths?.includes(selectedMonth);
-                                        const hasWonBefore = member.liftedMonths?.some((wonMonth: number) => wonMonth < selectedMonth);
-                                        const isChanged = parseFloat(currentInputValue) !== dbValue && currentInputValue !== '';
-
-                                        return (
-                                          <>
-                                            <div className="relative flex items-center">
-                                              <span className="absolute left-3 text-xs font-black text-slate-400 pointer-events-none">₹</span>
-                                              <input
-                                                type="number"
-                                                value={currentInputValue}
-                                                onChange={(e) => setCustomAmounts({
-                                                  ...customAmounts,
-                                                  [member.membershipId || member.id]: e.target.value
-                                                })}
-                                                onBlur={() => handleSaveCustomAmount(member.id, member.membershipId)}
-                                                placeholder={selectedGroup.monthlyContribution.toString()}
-                                                className={cn(
-                                                  "w-32 h-10 pl-7 pr-3 rounded-xl border text-xs font-black transition-all focus:outline-none focus:ring-2",
-                                                  hasWonBefore
-                                                    ? "border-emerald-400 dark:border-emerald-700 bg-emerald-500/[0.04] text-emerald-600 dark:text-emerald-400 focus:ring-emerald-500/20"
-                                                    : isWinner
-                                                      ? "border-amber-400 dark:border-amber-700 bg-amber-500/[0.04] text-amber-600 dark:text-amber-400 focus:ring-amber-500/20"
-                                                      : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:ring-blue-500/20"
-                                                )}
-                                              />
-                                            </div>
-
-
-
-                                            {isWinner && (
-                                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400 border border-amber-500/20 animate-pulse">
-                                                Winner
-                                              </span>
-                                            )}
-
-
-
-                                            {payment?.amount && payment.amount !== selectedGroup.monthlyContribution && !isWinner && !hasWonBefore && (
-                                              <span className="text-[8px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/30">
-                                                Modified
-                                              </span>
-                                            )}
-                                          </>
-                                        );
-                                      })()}
-                                    </div>
-                                  </td>
-                                  <td className="px-4 lg:px-6 py-3">
-                                    <div className="flex items-center gap-3">
-                                      <span className={cn(
-                                        "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider",
-                                        isPaid
-                                          ? "bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900/30"
-                                          : "bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400 border border-amber-100 dark:border-amber-900/30"
-                                      )}>
-                                        {isPaid ? "Paid" : "Pending"}
-                                      </span>
-
-                                      <button
-                                        onClick={() => handleTogglePaymentStatus(member.id, isPaid ? 'PAID' : 'PENDING', member.membershipId)}
-                                        className={cn(
-                                          "text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-xl border transition-all active:scale-[0.96]",
-                                          isPaid
-                                            ? "border-amber-200 dark:border-amber-900/30 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20"
-                                            : "border-emerald-200 dark:border-emerald-900/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
-                                        )}
-                                      >
-                                        {isPaid ? "Mark Pending" : "Mark Paid"}
-                                      </button>
-
-                                      <button
-                                        onClick={() => sendWhatsAppStatusMessage(member)}
-                                        title={isPaid ? "Send WhatsApp Receipt" : "Send WhatsApp Reminder"}
-                                        className={cn(
-                                          "p-1.5 rounded-lg border transition-all",
-                                          isPaid
-                                            ? "text-blue-500 hover:text-blue-600 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/20 dark:hover:bg-blue-900/40 border-blue-200 dark:border-blue-800/30"
-                                            : "text-green-500 hover:text-green-600 bg-green-50 hover:bg-green-100 dark:bg-green-900/20 dark:hover:bg-green-900/40 border-green-200 dark:border-green-800/30"
-                                        )}
-                                      >
-                                        <MessageCircle size={16} />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => exportToPDF(member)}
-                                        title="Export PDF Statement"
-                                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-500 hover:text-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all cursor-pointer"
-                                      >
-                                        <Download size={16} />
-                                      </button>
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
+                    {/* Clean Desktop Zero-Scroll Ledger */}
+                    <div className="hidden lg:block bg-white rounded-[22px] border border-[#ECEEF2] shadow-xs overflow-hidden">
+                      <div className="flex items-center justify-between px-4 xl:px-5 py-3 border-b border-slate-100 bg-[#F8F9FB] text-[11px] font-extrabold uppercase tracking-wider text-[#686B78]">
+                        <span>Member</span>
+                        <span>Due · Paid · Mode · Actions</span>
                       </div>
-                    </div>
 
-                    <div className="grid grid-cols-1 gap-3 lg:hidden">
                       {isLoadingMembers ? (
-                        <PaymentsTableSkeleton rows={5} />
+                        <div className="p-4">
+                          <PaymentsTableSkeleton rows={4} />
+                        </div>
                       ) : members.length === 0 ? (
-                        <div className="py-20 text-center bg-white dark:bg-slate-900 rounded-[28px] border border-slate-200 dark:border-slate-800">
-                          <p className="text-xs font-bold text-slate-400 uppercase tracking-wider italic">No members in this group yet</p>
+                        <div className="py-16 text-center text-sm font-semibold text-[#686B78]">
+                          No members in this group yet
                         </div>
                       ) : filteredMembers.length === 0 ? (
-                        <div className="py-20 text-center bg-white dark:bg-slate-900 rounded-[28px] border border-slate-200 dark:border-slate-800">
-                          <p className="text-xs font-bold text-slate-400 uppercase tracking-wider italic">No members match the selected filter</p>
+                        <div className="py-16 text-center text-sm font-semibold text-[#686B78]">
+                          No members match the selected filter
                         </div>
                       ) : (
-                        filteredMembers.map(member => {
-                          const payment = member.payments?.find((p: any) => p.month === selectedMonth);
-                          const isPaid = payment?.status === 'PAID';
-                          const dbValue = payment?.amount || selectedGroup.monthlyContribution;
-                          const currentInputValue = customAmounts[member.membershipId || member.id] !== undefined ? customAmounts[member.membershipId || member.id] : dbValue.toString();
-                          const isWinner = member.liftedMonths?.includes(selectedMonth);
-                          const hasWonBefore = member.liftedMonths?.some((wonMonth: number) => wonMonth < selectedMonth);
-                          const isChanged = parseFloat(currentInputValue) !== dbValue && currentInputValue !== '';
+                        <div className="divide-y divide-slate-100">
+                          {filteredMembers.map((member) => {
+                            const payment = member.payments?.find((p: any) => p.month === selectedMonth);
+                            const isPaid = payment?.status === 'PAID';
+                            const rowKey = member.membershipId || member.id;
+                            const carriedIn = arrearsIntoMonth(member.payments, selectedMonth, member.arrearsByMonth, member.totalArrears);
+                            const liftedBefore = member.liftedMonths?.some((wonMonth: number) => wonMonth < selectedMonth);
+                            const baseAmt = baseInstallment(selectedGroup, !!liftedBefore);
+                            const computedDue = baseAmt + carriedIn;
+                            const dbValue = payment?.paidAmount != null
+                              ? payment.amount
+                              : Math.max(payment?.amount || 0, computedDue);
+                            const currentInputValue = customAmounts[rowKey] !== undefined ? customAmounts[rowKey] : dbValue.toString();
+                            const isWinner = member.liftedMonths?.includes(selectedMonth);
+                            const currentPaidValue = paidAmounts[rowKey] !== undefined
+                              ? paidAmounts[rowKey]
+                              : (payment?.paidAmount != null ? payment.paidAmount.toString() : '');
+                            const dueValue = parseFloat(currentInputValue || '0');
+                            const paidNum = parseFloat(currentPaidValue || '0');
+                            const isPartial = !isPaid && paidNum > 0;
+                            const activeMode = paymentModes[rowKey] || (payment?.paymentMode === 'UPI' || payment?.paymentMode === 'BANK' ? payment.paymentMode : 'CASH');
+                            const nextMode: 'CASH' | 'UPI' | 'BANK' = activeMode === 'CASH' ? 'UPI' : activeMode === 'UPI' ? 'BANK' : 'CASH';
 
-                          return (
-                            <div
-                              key={member.id}
-                              className={cn(
-                                "bg-white dark:bg-slate-900 p-5 rounded-[24px] border transition-all space-y-4 shadow-sm relative overflow-hidden",
-                                hasWonBefore
-                                  ? "border-emerald-200 dark:border-emerald-800/80 bg-emerald-500/[0.01]"
-                                  : isWinner
-                                    ? "border-amber-200 dark:border-amber-800/80 bg-amber-500/[0.01]"
-                                    : "border-slate-200 dark:border-slate-800/80"
-                              )}
-                            >
-                              {/* Member Identity & Status Badge */}
-                              <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-3">
-                                  <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white text-xs font-black flex items-center justify-center">
+                            return (
+                              <div
+                                key={rowKey}
+                                className="px-4 xl:px-5 py-3 hover:bg-[#F8F9FB] transition-colors flex items-center justify-between gap-3"
+                              >
+                                {/* Member Identity & Inline Status Chips */}
+                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                  <div className="w-9 h-9 rounded-2xl bg-[#FFF3EC] text-[#FF5200] text-xs font-extrabold flex items-center justify-center shrink-0">
                                     {member.name.charAt(0).toUpperCase()}
                                   </div>
-                                  <div>
-                                    <p className="text-sm font-bold text-slate-800 dark:text-white">{member.name}</p>
-                                    <p className="text-[10px] text-slate-400 font-bold">{member.phone}</p>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <p className="text-sm font-extrabold text-[#181A20] truncate max-w-[170px] xl:max-w-[230px]">
+                                        {member.name}
+                                      </p>
+                                      <span
+                                        className={cn(
+                                          'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold whitespace-nowrap',
+                                          isPaid
+                                            ? 'bg-emerald-50 text-emerald-700'
+                                            : isPartial
+                                              ? 'bg-[#FFF3EC] text-[#FF5200]'
+                                              : 'bg-[#F4F5F7] text-[#686B78]'
+                                        )}
+                                      >
+                                        {isPaid ? 'Paid' : isPartial ? 'Partial' : 'Pending'}
+                                      </span>
+                                      {member.liftedMonths && member.liftedMonths.length > 0 && (
+                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 whitespace-nowrap">
+                                          🏆 M{member.liftedMonths.join(',')}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-2 flex-wrap mt-0.5 text-xs text-[#686B78] font-semibold">
+                                      <span>{member.phone}</span>
+                                      {carriedIn > 0 && (
+                                        <span className="text-[11px] font-extrabold text-[#FF5200]">
+                                          +₹{carriedIn.toLocaleString('en-IN')} prev due
+                                        </span>
+                                      )}
+                                      {payment?.utrNumber && (
+                                        <span
+                                          title={payment.utrNumber}
+                                          className="px-1.5 py-0.5 rounded-md bg-[#FFF3EC] text-[#FF5200] font-mono text-[10px] font-bold"
+                                        >
+                                          UTR …{payment.utrNumber.slice(-6)}
+                                        </span>
+                                      )}
+                                    </div>
                                   </div>
                                 </div>
 
-                                <span className={cn(
-                                  "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider",
-                                  isPaid
-                                    ? "bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900/30"
-                                    : "bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400 border border-amber-100 dark:border-amber-900/30"
-                                )}>
-                                  {isPaid ? "Paid" : "Pending"}
-                                </span>
-                              </div>
-
-                              {/* Badges/Trophy row */}
-                              {((member.liftedMonths && member.liftedMonths.length > 0) || isWinner || hasWonBefore) && (
-                                <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-50 dark:border-slate-800/50">
-                                  {member.liftedMonths && member.liftedMonths.length > 0 && (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400 border border-amber-500/20">
-                                      🏆 Month {member.liftedMonths.join(', ')}
-                                    </span>
-                                  )}
-                                  {isWinner && (
-                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400 border border-amber-500/20 animate-pulse">
-                                      Winner
-                                    </span>
-                                  )}
-
-                                </div>
-                              )}
-
-                              {/* Payment Inputs & Controls */}
-                              <div className="flex items-center justify-between gap-4 pt-3 border-t border-slate-50 dark:border-slate-800/50">
-                                <div className="space-y-1 flex-1">
-                                  <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block">Monthly Due (₹)</span>
-                                  <div className="relative flex items-center">
-                                    <span className="absolute left-3 text-xs font-black text-slate-400 pointer-events-none">₹</span>
+                                {/* Inputs, Mode & Action Buttons */}
+                                <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
+                                  <div className="relative flex items-center" title="Total Due (₹)">
+                                    <span className="absolute left-2 text-[11px] font-extrabold text-[#686B78] pointer-events-none">₹</span>
                                     <input
                                       type="number"
                                       value={currentInputValue}
-                                      onChange={(e) => setCustomAmounts({
-                                        ...customAmounts,
-                                        [member.membershipId || member.id]: e.target.value
-                                      })}
+                                      onChange={(e) => setCustomAmounts({ ...customAmounts, [rowKey]: e.target.value })}
                                       onBlur={() => handleSaveCustomAmount(member.id, member.membershipId)}
                                       placeholder={selectedGroup.monthlyContribution.toString()}
+                                      aria-label="Total due amount"
                                       className={cn(
-                                        "w-full h-10 pl-7 pr-3 rounded-xl border text-xs font-black transition-all focus:outline-none focus:ring-2",
-                                        hasWonBefore
-                                          ? "border-emerald-400 dark:border-emerald-700 bg-emerald-500/[0.04] text-emerald-600 dark:text-emerald-400 focus:ring-emerald-500/20"
+                                        'w-[84px] xl:w-24 h-9 pl-5 pr-1.5 rounded-xl border text-xs font-extrabold tabular-nums focus:outline-none focus:ring-2',
+                                        liftedBefore
+                                          ? 'border-emerald-300 bg-emerald-50/70 text-emerald-700 focus:ring-emerald-500/20'
                                           : isWinner
-                                            ? "border-amber-400 dark:border-amber-700 bg-amber-500/[0.04] text-amber-600 dark:text-amber-400 focus:ring-amber-500/20"
-                                            : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:ring-blue-500/20"
+                                            ? 'border-amber-300 bg-amber-50/70 text-amber-700 focus:ring-amber-500/20'
+                                            : 'border-[#E2E5EC] bg-white text-[#181A20] focus:border-[#FF5200] focus:ring-[#FF5200]/15'
                                       )}
                                     />
                                   </div>
-                                </div>
 
-                                <div className="flex items-end gap-2 h-16 pt-5">
+                                  <div className="relative flex items-center" title="Amount Paid (₹)">
+                                    <span className="absolute left-2 text-[11px] font-extrabold text-[#686B78] pointer-events-none">₹</span>
+                                    <input
+                                      type="number"
+                                      value={currentPaidValue}
+                                      placeholder="Paid"
+                                      aria-label="Amount paid"
+                                      onChange={(e) => setPaidAmounts((prev) => ({ ...prev, [rowKey]: e.target.value }))}
+                                      onBlur={() => handleSavePaidAmount(member.id, member.membershipId)}
+                                      className={cn(
+                                        'w-[84px] xl:w-24 h-9 pl-5 pr-1.5 rounded-xl border text-xs font-extrabold tabular-nums focus:outline-none focus:ring-2',
+                                        currentPaidValue && paidNum + 0.001 >= dueValue
+                                          ? 'border-emerald-300 bg-emerald-50 text-emerald-700 focus:ring-emerald-500/20'
+                                          : isPartial
+                                            ? 'border-[#FFD9C4] bg-[#FFF3EC] text-[#FF5200] focus:ring-[#FF5200]/20'
+                                            : 'border-[#E2E5EC] bg-white text-[#181A20] focus:border-[#FF5200] focus:ring-[#FF5200]/15'
+                                      )}
+                                    />
+                                  </div>
+
                                   <button
-                                    onClick={() => handleTogglePaymentStatus(member.id, isPaid ? 'PAID' : 'PENDING', member.membershipId)}
+                                    type="button"
+                                    title="Switch payment mode (CASH / UPI / BANK)"
+                                    onClick={() => setPaymentModes((prev) => ({ ...prev, [rowKey]: nextMode }))}
                                     className={cn(
-                                      "h-10 px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider transition-all active:scale-[0.96]",
-                                      isPaid
-                                        ? "border-amber-200 dark:border-amber-900/30 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20"
-                                        : "border-emerald-200 dark:border-emerald-900/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
+                                      'h-9 w-[52px] rounded-xl border text-[11px] font-extrabold transition-colors cursor-pointer shrink-0',
+                                      activeMode === 'UPI'
+                                        ? 'bg-[#FFF3EC] border-[#FFD9C4] text-[#FF5200]'
+                                        : activeMode === 'BANK'
+                                          ? 'bg-slate-100 border-slate-200 text-[#181A20]'
+                                          : 'bg-[#F8F9FB] border-[#ECEEF2] text-[#686B78]'
                                     )}
                                   >
-                                    {isPaid ? "Mark Pending" : "Mark Paid"}
+                                    {activeMode}
                                   </button>
 
                                   <button
-                                    onClick={() => sendWhatsAppStatusMessage(member)}
-                                    title={isPaid ? "Send WhatsApp Receipt" : "Send WhatsApp Reminder"}
+                                    type="button"
+                                    onClick={() => handleTogglePaymentStatus(member.id, isPaid ? 'PAID' : 'PENDING', member.membershipId)}
                                     className={cn(
-                                      "h-10 px-3 rounded-xl border transition-all flex items-center justify-center active:scale-[0.96]",
+                                      'h-9 text-xs font-extrabold px-3 rounded-xl border transition-all active:scale-[0.97] cursor-pointer whitespace-nowrap shrink-0',
                                       isPaid
-                                        ? "text-blue-500 hover:text-blue-600 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/20 dark:hover:bg-blue-900/40 border-blue-200 dark:border-blue-800/30"
-                                        : "text-green-500 hover:text-green-600 bg-green-50 hover:bg-green-100 dark:bg-green-900/20 dark:hover:bg-green-900/40 border-green-200 dark:border-green-800/30"
+                                        ? 'border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100'
+                                        : 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
                                     )}
                                   >
-                                    <MessageCircle size={18} />
+                                    {isPaid ? 'Pending' : payment?.utrNumber ? 'Verify' : 'Mark Paid'}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => sendWhatsAppStatusMessage(member)}
+                                    title={isPaid ? 'Send WhatsApp Receipt' : 'Send WhatsApp Reminder'}
+                                    className="w-9 h-9 rounded-xl bg-[#25D366]/12 text-[#128C7E] hover:bg-[#25D366]/20 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                                  >
+                                    <MessageCircle size={15} />
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => exportToPDF(member)}
                                     title="Export PDF Statement"
-                                    className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 hover:text-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center justify-center active:scale-[0.96] cursor-pointer"
+                                    className="w-9 h-9 rounded-xl border border-[#ECEEF2] text-[#686B78] hover:bg-[#F4F5F7] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                                   >
-                                    <Download size={16} />
+                                    <Download size={15} />
                                   </button>
                                 </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Mobile Swiggy Payment Cards */}
+                    <div className="grid grid-cols-1 gap-3 lg:hidden">
+                      {isLoadingMembers ? (
+                        <PaymentsTableSkeleton rows={5} />
+                      ) : members.length === 0 ? (
+                        <div className="py-16 text-center bg-white rounded-[22px] border border-[#ECEEF2] text-sm font-semibold text-[#686B78]">
+                          No members in this group yet
+                        </div>
+                      ) : filteredMembers.length === 0 ? (
+                        <div className="py-16 text-center bg-white rounded-[22px] border border-[#ECEEF2] text-sm font-semibold text-[#686B78]">
+                          No members match the selected filter
+                        </div>
+                      ) : (
+                        filteredMembers.map((member) => {
+                          const payment = member.payments?.find((p: any) => p.month === selectedMonth);
+                          const isPaid = payment?.status === 'PAID';
+                          const rowKey = member.membershipId || member.id;
+                          const carriedIn = arrearsIntoMonth(member.payments, selectedMonth, member.arrearsByMonth, member.totalArrears);
+                          const liftedBefore = member.liftedMonths?.some((wonMonth: number) => wonMonth < selectedMonth);
+                          const baseAmt = baseInstallment(selectedGroup, !!liftedBefore);
+                          const computedDue = baseAmt + carriedIn;
+                          const dbValue = payment?.paidAmount != null
+                            ? payment.amount
+                            : Math.max(payment?.amount || 0, computedDue);
+                          const currentInputValue = customAmounts[rowKey] !== undefined ? customAmounts[rowKey] : dbValue.toString();
+                          const currentPaidValue = paidAmounts[rowKey] !== undefined
+                            ? paidAmounts[rowKey]
+                            : (payment?.paidAmount != null ? payment.paidAmount.toString() : '');
+                          const isPartial = !isPaid && parseFloat(currentPaidValue || '0') > 0;
+                          const isWinner = member.liftedMonths?.includes(selectedMonth);
+                          const hasWonBefore = liftedBefore;
+
+                          return (
+                            <div
+                              key={rowKey}
+                              className={cn(
+                                'bg-white p-4 rounded-[22px] border shadow-xs space-y-3.5',
+                                hasWonBefore
+                                  ? 'border-emerald-200'
+                                  : isWinner
+                                    ? 'border-amber-300'
+                                    : 'border-[#ECEEF2]'
+                              )}
+                            >
+                              {/* Member Identity & Status */}
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="w-10 h-10 rounded-2xl bg-[#FFF3EC] text-[#FF5200] text-sm font-extrabold flex items-center justify-center shrink-0">
+                                    {member.name.charAt(0).toUpperCase()}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-extrabold text-[#181A20] truncate">{member.name}</p>
+                                    <p className="text-xs text-[#686B78] font-semibold">{member.phone}</p>
+                                  </div>
+                                </div>
+
+                                <span
+                                  className={cn(
+                                    'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0 border',
+                                    isPaid
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      : isPartial
+                                        ? 'bg-[#FFF3EC] text-[#FF5200] border-[#FFD9C4]'
+                                        : 'bg-[#F4F5F7] text-[#686B78] border-[#ECEEF2]'
+                                  )}
+                                >
+                                  {isPaid ? 'Paid' : isPartial ? 'Partial' : 'Pending'}
+                                </span>
+                              </div>
+
+                              {/* Winner / Arrears Chips */}
+                              {((member.liftedMonths && member.liftedMonths.length > 0) || isWinner || carriedIn > 0) && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {member.liftedMonths && member.liftedMonths.length > 0 && (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200">
+                                      🏆 Lifted M{member.liftedMonths.join(', M')}
+                                    </span>
+                                  )}
+                                  {isWinner && (
+                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-100 text-amber-900">
+                                      Winner this month
+                                    </span>
+                                  )}
+                                  {carriedIn > 0 && (
+                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#FFF3EC] text-[#FF5200] border border-[#FFD9C4]">
+                                      ₹{baseAmt.toLocaleString('en-IN')} + ₹{carriedIn.toLocaleString('en-IN')} prev due
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Clean 2-Column Numeric Inputs */}
+                              <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                                <div className="space-y-1">
+                                  <span className="text-[11px] font-bold text-[#686B78] block">Total due (₹)</span>
+                                  <div className="relative flex items-center">
+                                    <span className="absolute left-3 text-xs font-extrabold text-[#686B78] pointer-events-none">₹</span>
+                                    <input
+                                      type="number"
+                                      value={currentInputValue}
+                                      onChange={(e) => setCustomAmounts({ ...customAmounts, [rowKey]: e.target.value })}
+                                      onBlur={() => handleSaveCustomAmount(member.id, member.membershipId)}
+                                      placeholder={selectedGroup.monthlyContribution.toString()}
+                                      className={cn(
+                                        'w-full h-11 pl-7 pr-3 rounded-2xl border text-sm font-extrabold tabular-nums focus:outline-none focus:ring-2',
+                                        hasWonBefore
+                                          ? 'border-emerald-300 bg-emerald-50/70 text-emerald-700 focus:ring-emerald-500/20'
+                                          : isWinner
+                                            ? 'border-amber-300 bg-amber-50/70 text-amber-700 focus:ring-amber-500/20'
+                                            : 'border-[#E2E5EC] bg-[#F8F9FB] text-[#181A20] focus:bg-white focus:border-[#FF5200]'
+                                      )}
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="space-y-1">
+                                  <span className="text-[11px] font-bold text-[#686B78] block">Amt paid (₹)</span>
+                                  <div className="relative flex items-center">
+                                    <span className="absolute left-3 text-xs font-extrabold text-[#686B78] pointer-events-none">₹</span>
+                                    <input
+                                      type="number"
+                                      value={currentPaidValue}
+                                      placeholder="0"
+                                      onChange={(e) => setPaidAmounts((prev) => ({ ...prev, [rowKey]: e.target.value }))}
+                                      onBlur={() => handleSavePaidAmount(member.id, member.membershipId)}
+                                      className="w-full h-11 pl-7 pr-3 rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] text-sm font-extrabold tabular-nums text-[#181A20] focus:outline-none focus:bg-white focus:border-[#FF5200]"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Payment Mode Selector & UTR Notice */}
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <div className="inline-flex bg-[#F4F5F7] p-0.5 rounded-xl gap-0.5">
+                                  {(['CASH', 'UPI', 'BANK'] as const).map((modeOption) => {
+                                    const activeMode = paymentModes[rowKey] || (payment?.paymentMode === 'UPI' || payment?.paymentMode === 'BANK' ? payment.paymentMode : 'CASH');
+                                    return (
+                                      <button
+                                        key={modeOption}
+                                        type="button"
+                                        onClick={() => setPaymentModes((prev) => ({ ...prev, [rowKey]: modeOption }))}
+                                        className={cn(
+                                          'px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition-colors cursor-pointer',
+                                          activeMode === modeOption
+                                            ? 'bg-white text-[#FF5200] shadow-2xs'
+                                            : 'text-[#686B78]'
+                                        )}
+                                      >
+                                        {modeOption}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                {payment?.utrNumber && (
+                                  <span className="px-2 py-0.5 rounded-full bg-[#FFF3EC] border border-[#FFD9C4] text-[10px] font-extrabold text-[#FF5200]">
+                                    UTR: {payment.utrNumber}
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Full-Width Thumb-Friendly Action Row */}
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleTogglePaymentStatus(member.id, isPaid ? 'PAID' : 'PENDING', member.membershipId)}
+                                  className={cn(
+                                    'flex-1 h-11 px-4 rounded-2xl text-xs font-extrabold transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap',
+                                    isPaid
+                                      ? 'bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100'
+                                      : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/20'
+                                  )}
+                                >
+                                  {isPaid ? 'Mark Pending' : payment?.utrNumber ? 'Verify UTR & Mark Paid' : 'Mark Paid'}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => sendWhatsAppStatusMessage(member)}
+                                  title={isPaid ? 'Send WhatsApp Receipt' : 'Send WhatsApp Reminder'}
+                                  className="w-11 h-11 rounded-2xl bg-[#25D366] hover:bg-[#1FB858] text-white transition-all flex items-center justify-center active:scale-95 shrink-0 cursor-pointer"
+                                >
+                                  <MessageCircle size={18} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => exportToPDF(member)}
+                                  title="Export PDF Statement"
+                                  className="w-11 h-11 rounded-2xl border border-[#ECEEF2] bg-[#F8F9FB] text-[#181A20] hover:bg-[#F4F5F7] transition-all flex items-center justify-center active:scale-95 shrink-0 cursor-pointer"
+                                >
+                                  <Download size={17} />
+                                </button>
                               </div>
                             </div>
                           );
@@ -2022,20 +2484,18 @@ function DashboardContent() {
                   </div>
                 )}
 
-
                 {/* ---------------- MEMBERS DIRECTORY TAB ---------------- */}
                 {activeTab === 'members' && (
-                  <div className="space-y-4 animate-fadeIn pb-24">
-                    <div className="bg-white rounded-[24px] border border-slate-200 shadow-sm overflow-hidden">
-                      {/* Toolbar */}
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-5 py-4 border-b border-slate-100">
+                  <div className="space-y-4 pb-20">
+                    <div className="bg-white rounded-[22px] border border-[#ECEEF2] shadow-xs overflow-hidden">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 sm:p-5 border-b border-slate-100 bg-[#F8F9FB]">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
-                            <Users size={16} />
+                          <div className="w-10 h-10 rounded-2xl bg-[#FFF3EC] text-[#FF5200] flex items-center justify-center shrink-0">
+                            <Users size={18} />
                           </div>
                           <div className="min-w-0">
-                            <h3 className="text-sm font-bold text-slate-900">Members</h3>
-                            <p className="text-[11px] text-slate-500 font-medium">
+                            <h3 className="text-sm font-extrabold text-[#181A20]">Group Members</h3>
+                            <p className="text-xs text-[#686B78] font-semibold">
                               {filteredMembers.length} enrolled
                               {selectedGroup?.membersLimit ? ` · ${selectedGroup.membersLimit} limit` : ''}
                             </p>
@@ -2044,41 +2504,42 @@ function DashboardContent() {
 
                         <div className="flex items-center gap-2 w-full sm:w-auto">
                           <div className="relative flex-1 sm:w-56">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#686B78]" size={14} />
                             <input
                               type="text"
                               placeholder="Search name or phone"
                               value={memberSearchQuery}
                               onChange={(e) => setMemberSearchQuery(e.target.value)}
-                              className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500/15 focus:border-blue-400 outline-none text-sm text-slate-800 placeholder:text-slate-400"
+                              className="w-full h-10 pl-9 pr-3 rounded-2xl border border-[#E2E5EC] bg-white focus:border-[#FF5200] focus:ring-3 focus:ring-[#FF5200]/15 outline-none text-xs font-semibold text-[#181A20]"
                             />
                           </div>
                           {members.length > 0 && (
                             <button
+                              type="button"
                               onClick={() => setIsRemoveAllModalOpen(true)}
                               title="Clear group"
-                              className="h-10 w-10 sm:w-auto sm:px-3 rounded-xl border border-slate-200 text-slate-500 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-all flex items-center justify-center gap-1.5 text-xs font-semibold"
+                              className="h-10 w-10 sm:w-auto sm:px-3.5 rounded-2xl border border-[#ECEEF2] bg-white text-[#686B78] hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition-all flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer"
                             >
                               <Trash2 size={14} />
                               <span className="hidden sm:inline">Clear</span>
                             </button>
                           )}
                           <button
+                            type="button"
                             onClick={() => setIsMemberModalOpen(true)}
-                            className="h-10 px-3.5 sm:px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold flex items-center gap-1.5 transition-all shrink-0"
+                            className="h-10 px-4 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white text-xs font-extrabold flex items-center gap-1.5 transition-all shrink-0 shadow-sm cursor-pointer"
                           >
                             <Plus size={15} />
-                            <span className="hidden xs:inline sm:inline">Add</span>
+                            <span>Add</span>
                           </button>
                         </div>
                       </div>
 
-                      {/* List */}
                       {isLoadingMembers ? (
                         <div className="divide-y divide-slate-100">
-                          {[1, 2, 3, 4, 5].map((i) => (
+                          {[1, 2, 3, 4].map((i) => (
                             <div key={i} className="px-4 sm:px-5 py-4 flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-full bg-slate-100 animate-pulse" />
+                              <div className="w-10 h-10 rounded-2xl bg-slate-100 animate-pulse" />
                               <div className="flex-1 space-y-2">
                                 <div className="h-3.5 w-36 bg-slate-100 rounded animate-pulse" />
                                 <div className="h-3 w-24 bg-slate-100 rounded animate-pulse" />
@@ -2088,38 +2549,40 @@ function DashboardContent() {
                         </div>
                       ) : filteredMembers.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
-                          <div className="w-14 h-14 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center mb-4">
-                            <Users size={22} className="text-slate-400" />
+                          <div className="w-14 h-14 rounded-2xl bg-[#FFF3EC] text-[#FF5200] flex items-center justify-center mb-3">
+                            <Users size={24} />
                           </div>
-                          <h4 className="text-base font-bold text-slate-800">No members yet</h4>
-                          <p className="text-sm text-slate-500 mt-1 mb-5 max-w-[260px]">
+                          <h4 className="text-base font-extrabold text-[#181A20]">No members yet</h4>
+                          <p className="text-xs text-[#686B78] mt-1 mb-5 max-w-[260px]">
                             {memberSearchQuery ? 'No matches for your search.' : 'Add members to start this chit group.'}
                           </p>
                           {!memberSearchQuery && (
                             <button
+                              type="button"
                               onClick={() => setIsMemberModalOpen(true)}
-                              className="h-10 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold flex items-center gap-2"
+                              className="h-11 px-5 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white text-xs font-extrabold flex items-center gap-2 cursor-pointer"
                             >
-                              <Plus size={15} /> Add first member
+                              <Plus size={15} /> Add First Member
                             </button>
                           )}
                         </div>
                       ) : (
                         <>
-                          <div className="hidden sm:flex items-center justify-between px-5 py-2.5 bg-slate-50/80 border-b border-slate-100">
+                          <div className="flex items-center justify-between px-4 sm:px-5 py-2.5 bg-[#F8F9FB] border-b border-slate-100">
                             <button
+                              type="button"
                               onClick={() => {
                                 const allIds = filteredMembers.map((m: any, i: number) => m.membershipId || `${m.id}-${i}`);
                                 const allSelected = allIds.every((id: string) => selectedMembershipIds.includes(id));
                                 setSelectedMembershipIds(allSelected ? [] : allIds);
                               }}
-                              className="text-[11px] font-bold text-blue-600 hover:text-blue-700 uppercase tracking-wider"
+                              className="text-xs font-extrabold text-[#FF5200] hover:underline cursor-pointer"
                             >
                               {filteredMembers.every((m: any, i: number) => selectedMembershipIds.includes(m.membershipId || `${m.id}-${i}`))
                                 ? 'Deselect all'
                                 : 'Select all'}
                             </button>
-                            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Actions</span>
+                            <span className="text-[11px] font-bold text-[#686B78]">Tap row to select</span>
                           </div>
 
                           <div className="divide-y divide-slate-100">
@@ -2128,14 +2591,6 @@ function DashboardContent() {
                               const isChecked = selectedMembershipIds.includes(memKey);
                               const hasLifted = member.liftedMonths && member.liftedMonths.length > 0;
                               const chitCount = members.filter((m: any) => m.id === member.id).length;
-                              const avatarTone = [
-                                'bg-blue-600',
-                                'bg-indigo-600',
-                                'bg-emerald-600',
-                                'bg-slate-700',
-                                'bg-cyan-700',
-                                'bg-violet-600',
-                              ][idx % 6];
 
                               return (
                                 <div
@@ -2146,8 +2601,8 @@ function DashboardContent() {
                                     );
                                   }}
                                   className={cn(
-                                    'group flex items-center gap-3 sm:gap-4 px-4 sm:px-5 py-3.5 cursor-pointer transition-colors',
-                                    isChecked ? 'bg-blue-50/70' : 'hover:bg-slate-50/80'
+                                    'group flex items-center gap-3 px-4 sm:px-5 py-3.5 cursor-pointer transition-colors',
+                                    isChecked ? 'bg-[#FFF8F4]' : 'hover:bg-[#F8F9FB]'
                                   )}
                                 >
                                   <button
@@ -2159,58 +2614,54 @@ function DashboardContent() {
                                       );
                                     }}
                                     className={cn(
-                                      'w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-all',
+                                      'w-5 h-5 rounded-lg border-2 flex items-center justify-center shrink-0 transition-all',
                                       isChecked
-                                        ? 'bg-blue-600 border-blue-600 text-white'
-                                        : 'border-slate-300 bg-white group-hover:border-blue-400'
+                                        ? 'bg-[#FF5200] border-[#FF5200] text-white'
+                                        : 'border-slate-300 bg-white'
                                     )}
                                     aria-label="Select member"
                                   >
                                     {isChecked && <Check size={11} strokeWidth={3} />}
                                   </button>
 
-                                  <div className={cn('w-10 h-10 rounded-full text-white text-sm font-bold flex items-center justify-center shrink-0', avatarTone)}>
+                                  <div className="w-10 h-10 rounded-2xl bg-[#FFF3EC] text-[#FF5200] text-sm font-extrabold flex items-center justify-center shrink-0">
                                     {member.name.charAt(0).toUpperCase()}
                                   </div>
 
                                   <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                      <h4 className="text-sm font-bold text-slate-900 truncate">{member.name}</h4>
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <h4 className="text-sm font-extrabold text-[#181A20] truncate">{member.name}</h4>
                                       {hasLifted && (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-100">
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200">
                                           <Trophy size={10} /> Lifted
                                         </span>
                                       )}
                                       {chitCount > 1 && (
-                                        <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                                        <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#F4F5F7] text-[#181A20]">
                                           {chitCount} chits
                                         </span>
                                       )}
                                     </div>
-                                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 font-medium">
-                                      <span className="inline-flex items-center gap-1">
-                                        <Phone size={11} className="text-slate-400" />
-                                        {member.phone || member.mobile || 'No phone'}
-                                      </span>
-                                      <span className="inline-flex items-center gap-1 text-emerald-600">
-                                        <CheckCircle2 size={11} />
-                                        Active
-                                      </span>
-                                    </div>
+                                    <p className="mt-0.5 text-xs text-[#686B78] font-semibold flex items-center gap-1">
+                                      <Phone size={11} className="text-slate-400" />
+                                      {member.phone || member.mobile || 'No phone'}
+                                    </p>
                                   </div>
 
-                                  <div className="flex items-center gap-1 shrink-0">
+                                  <div className="flex items-center gap-1.5 shrink-0">
                                     <button
+                                      type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         openMemberWhatsApp(member);
                                       }}
-                                      className="h-9 w-9 rounded-xl border border-slate-200 text-emerald-600 hover:bg-emerald-50 hover:border-emerald-200 transition-all flex items-center justify-center"
+                                      className="h-9 w-9 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-all flex items-center justify-center cursor-pointer"
                                       title="WhatsApp"
                                     >
                                       <MessageCircle size={15} />
                                     </button>
                                     <button
+                                      type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setEditMemberModal({
@@ -2223,17 +2674,18 @@ function DashboardContent() {
                                           initialChitCount: chitCount,
                                         });
                                       }}
-                                      className="h-9 w-9 rounded-xl border border-slate-200 text-slate-500 hover:text-blue-600 hover:bg-blue-50 hover:border-blue-200 transition-all flex items-center justify-center"
+                                      className="h-9 w-9 rounded-xl border border-[#ECEEF2] text-[#686B78] hover:text-[#FF5200] hover:bg-[#FFF3EC] transition-all flex items-center justify-center cursor-pointer"
                                       title="Edit"
                                     >
                                       <Edit3 size={14} />
                                     </button>
                                     <button
+                                      type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setMemberToDelete(member);
                                       }}
-                                      className="h-9 w-9 rounded-xl border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50 hover:border-red-200 transition-all flex items-center justify-center"
+                                      className="h-9 w-9 rounded-xl border border-[#ECEEF2] text-[#686B78] hover:text-rose-600 hover:bg-rose-50 transition-all flex items-center justify-center cursor-pointer"
                                       title="Remove"
                                     >
                                       <Trash2 size={14} />
@@ -2247,30 +2699,32 @@ function DashboardContent() {
                       )}
                     </div>
 
-                    {/* Selection dock */}
+                    {/* Floating Selection Dock above mobile bottom nav */}
                     <AnimatePresence>
                       {selectedMembershipIds.length > 0 && (
                         <motion.div
                           initial={{ opacity: 0, y: 40, scale: 0.96 }}
                           animate={{ opacity: 1, y: 0, scale: 1 }}
                           exit={{ opacity: 0, y: 40, scale: 0.96 }}
-                          className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-3 px-3 py-2.5 rounded-2xl bg-slate-900 text-white shadow-2xl shadow-slate-900/25 border border-slate-700"
+                          className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-[#181A20] text-white shadow-2xl border border-white/10"
                         >
-                          <div className="flex items-center gap-2.5 pl-1.5 pr-3 border-r border-white/15">
-                            <div className="w-6 h-6 rounded-lg bg-blue-500 flex items-center justify-center text-white font-bold text-xs">
+                          <div className="flex items-center gap-2 pl-1 pr-3 border-r border-white/15">
+                            <div className="w-6 h-6 rounded-lg bg-[#FF5200] flex items-center justify-center text-white font-extrabold text-xs">
                               {selectedMembershipIds.length}
                             </div>
-                            <span className="text-sm font-semibold">selected</span>
+                            <span className="text-xs font-bold">selected</span>
                           </div>
                           <button
+                            type="button"
                             onClick={() => setSelectedMembershipIds([])}
-                            className="h-9 px-3 rounded-xl text-xs font-semibold text-slate-300 hover:bg-white/10 transition-all"
+                            className="h-9 px-3 rounded-xl text-xs font-bold text-slate-300 hover:bg-white/10 transition-all cursor-pointer"
                           >
                             Clear
                           </button>
                           <button
+                            type="button"
                             onClick={() => setIsRemoveSelectedModalOpen(true)}
-                            className="h-9 px-4 rounded-xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
+                            className="h-9 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
                           >
                             <Trash2 size={13} />
                             Remove
@@ -2308,69 +2762,96 @@ function DashboardContent() {
         onClose={() => setSchemePdfGroup(null)}
       />
 
+      <UnpaidQueueModal
+        isOpen={isQueueOpen}
+        onClose={() => setIsQueueOpen(false)}
+        groupName={selectedGroup?.name || 'Chit Group'}
+        month={selectedMonth}
+        items={
+          selectedGroup
+            ? buildUnpaidQueueItems({
+                group: selectedGroup,
+                month: selectedMonth,
+                members,
+                customAmounts,
+                paidAmounts,
+                origin: typeof window !== 'undefined' ? window.location.origin : '',
+              })
+            : []
+        }
+      />
+
+      <ChitMatrixModal
+        isOpen={isMatrixOpen}
+        onClose={() => setIsMatrixOpen(false)}
+        groupName={selectedGroup?.name || 'Chit Group'}
+        duration={selectedGroup?.duration || 1}
+        members={members}
+        onSelectMonth={(m) => setSelectedMonth(m)}
+      />
+
       {/* --- ADD GROUP MEMBER MODAL --- */}
       <AnimatePresence>
         {isMemberModalOpen && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsMemberModalOpen(false)}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]"
             />
 
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-sm bg-white rounded-[32px] p-8 shadow-2xl border border-slate-200"
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 24, scale: 0.98 }}
+              className="relative w-full sm:max-w-sm bg-white rounded-t-[28px] sm:rounded-[28px] p-6 shadow-2xl border border-[#ECEEF2]"
             >
-              <div className="flex items-center justify-between mb-6">
-                <h3 className="text-xl font-black text-slate-900 leading-none">
-                  Add Group Member
-                </h3>
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden" />
+              <div className="flex items-center justify-between mb-5">
+                <h3 className="text-lg font-extrabold text-[#181A20]">Add Group Member</h3>
                 <button
                   type="button"
                   onClick={() => setIsMemberModalOpen(false)}
-                  className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition-colors"
+                  className="w-9 h-9 rounded-full bg-[#F4F5F7] hover:bg-slate-200 text-[#686B78] flex items-center justify-center cursor-pointer"
                 >
-                  <X size={20} />
+                  <X size={18} />
                 </button>
               </div>
 
-              <form onSubmit={handleAddMember} className="space-y-5">
-                <div className="flex items-end gap-3">
+              <form onSubmit={handleAddMember} className="space-y-4">
+                <div className="flex items-end gap-2.5">
                   <div className="flex-1">
-                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Member Name *</label>
+                    <label className="block text-xs font-bold text-[#181A20] mb-1.5">Member Name *</label>
                     <input
                       type="text"
                       value={memberFormData.name}
                       onChange={(e) => setMemberFormData({ ...memberFormData, name: e.target.value })}
                       placeholder="e.g. Rahul Sharma"
-                      className="w-full h-12 px-4 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-sm font-semibold"
+                      className="w-full h-12 px-3.5 rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] focus:bg-white focus:border-[#FF5200] focus:outline-none focus:ring-3 focus:ring-[#FF5200]/15 text-sm font-semibold text-[#181A20]"
                       required
                     />
                   </div>
 
                   <div className="flex flex-col items-center">
-                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Chits</label>
-                    <div className="flex items-center gap-1 h-12 bg-slate-50 border border-slate-200 shadow-sm rounded-xl p-1 shrink-0">
+                    <label className="block text-xs font-bold text-[#181A20] mb-1.5">Chits</label>
+                    <div className="flex items-center gap-1 h-12 bg-[#F4F5F7] border border-[#ECEEF2] rounded-2xl p-1 shrink-0">
                       <button
                         type="button"
-                        onClick={() => setMemberFormData(prev => ({ ...prev, chitCount: Math.max(1, prev.chitCount - 1) }))}
-                        className="w-8 h-full flex items-center justify-center bg-white hover:bg-slate-100 rounded-lg text-slate-600 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none"
+                        onClick={() => setMemberFormData((prev) => ({ ...prev, chitCount: Math.max(1, prev.chitCount - 1) }))}
+                        className="w-8 h-full flex items-center justify-center bg-white rounded-xl text-[#181A20] disabled:opacity-40 cursor-pointer"
                         disabled={memberFormData.chitCount <= 1}
                       >
                         <Minus size={14} strokeWidth={2.5} />
                       </button>
-                      <div className="w-8 text-center select-none">
-                        <span className="text-sm font-black text-slate-800">{memberFormData.chitCount}</span>
+                      <div className="w-7 text-center select-none">
+                        <span className="text-sm font-extrabold text-[#181A20] tabular-nums">{memberFormData.chitCount}</span>
                       </div>
                       <button
                         type="button"
-                        onClick={() => setMemberFormData(prev => ({ ...prev, chitCount: prev.chitCount + 1 }))}
-                        className="w-8 h-full flex items-center justify-center bg-white hover:bg-slate-100 rounded-lg text-slate-600 transition-all active:scale-95"
+                        onClick={() => setMemberFormData((prev) => ({ ...prev, chitCount: prev.chitCount + 1 }))}
+                        className="w-8 h-full flex items-center justify-center bg-white rounded-xl text-[#181A20] cursor-pointer"
                       >
                         <Plus size={14} strokeWidth={2.5} />
                       </button>
@@ -2379,7 +2860,7 @@ function DashboardContent() {
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Phone Number *</label>
+                  <label className="block text-xs font-bold text-[#181A20] mb-1.5">Mobile Number *</label>
                   <input
                     type="tel"
                     value={memberFormData.phone}
@@ -2387,28 +2868,28 @@ function DashboardContent() {
                       const val = e.target.value.replace(/\D/g, '').slice(0, 10);
                       setMemberFormData({ ...memberFormData, phone: val });
                     }}
-                    placeholder="e.g. 9876543210"
+                    placeholder="9876543210"
                     maxLength={10}
                     pattern="[0-9]{10}"
-                    className="w-full h-12 px-4 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-sm font-semibold"
+                    className="w-full h-12 px-3.5 rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] focus:bg-white focus:border-[#FF5200] focus:outline-none focus:ring-3 focus:ring-[#FF5200]/15 text-sm font-semibold text-[#181A20]"
                     required
                   />
                 </div>
 
-                <div className="mt-8 flex gap-3 pt-2">
+                <div className="pt-2 flex gap-2.5">
                   <button
                     type="button"
                     onClick={() => setIsMemberModalOpen(false)}
-                    className="flex-1 h-12 rounded-2xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 transition-all text-xs uppercase tracking-wider"
+                    className="flex-1 h-12 rounded-2xl border border-[#ECEEF2] font-bold text-[#686B78] hover:bg-[#F8F9FB] text-xs cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={isSubmittingMember}
-                    className="flex-1 h-12 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black transition-all flex items-center justify-center gap-2 text-xs uppercase tracking-wider shadow-lg shadow-blue-500/20"
+                    className="flex-[2] h-12 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-extrabold flex items-center justify-center gap-2 text-xs shadow-md shadow-[#FF5200]/20 cursor-pointer"
                   >
-                    {isSubmittingMember ? <Loader2 size={16} className="animate-spin" /> : "Onboard Member"}
+                    {isSubmittingMember ? <Loader2 size={16} className="animate-spin" /> : 'Add Member'}
                   </button>
                 </div>
               </form>
@@ -2420,47 +2901,46 @@ function DashboardContent() {
       {/* --- CONFIRM GROUP DELETE MODAL --- */}
       <AnimatePresence>
         {groupToDelete && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setGroupToDelete(null)}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]"
             />
 
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-sm bg-white rounded-[32px] p-6 shadow-2xl border border-slate-200"
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 24, scale: 0.98 }}
+              className="relative w-full sm:max-w-sm bg-white rounded-t-[28px] sm:rounded-[28px] p-6 shadow-2xl border border-slate-200"
             >
-              <div className="w-12 h-12 rounded-2xl bg-red-50 flex items-center justify-center text-red-600 mb-4">
-                <AlertTriangle size={24} />
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden" />
+              <div className="w-12 h-12 rounded-2xl bg-rose-50 flex items-center justify-center text-rose-600 mb-3">
+                <AlertTriangle size={22} />
               </div>
-              <h3 className="text-lg font-bold text-slate-900">Delete Chit Group</h3>
-              <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-                Are you sure you want to delete <span className="font-bold text-slate-800">{groupToDelete.name}</span>? This action is permanent and will delete all member relationships and payments in this group.
+              <h3 className="text-lg font-extrabold text-[#181A20]">Delete Chit Group?</h3>
+              <p className="text-xs sm:text-sm text-[#686B78] mt-1.5 leading-relaxed">
+                Are you sure you want to delete <span className="font-bold text-[#181A20]">{groupToDelete.name}</span>? All member memberships and payments in this group will be permanently removed.
               </p>
 
-              <div className="mt-6 flex gap-3">
+              <div className="mt-5 flex gap-2.5">
                 <button
+                  type="button"
                   onClick={() => setGroupToDelete(null)}
                   disabled={isDeletingGroup}
-                  className="flex-1 h-11 rounded-xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 transition-all text-xs uppercase tracking-wider disabled:opacity-50 cursor-pointer"
+                  className="flex-1 h-11 rounded-2xl border border-[#ECEEF2] font-bold text-[#686B78] hover:bg-[#F8F9FB] text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
                   onClick={handleDeleteGroup}
                   disabled={isDeletingGroup}
-                  className="flex-1 h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black transition-all flex items-center justify-center gap-1.5 text-xs uppercase tracking-wider shadow-lg shadow-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  className="flex-1 h-11 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold flex items-center justify-center gap-1.5 text-xs shadow-md shadow-rose-600/20 disabled:opacity-50 cursor-pointer"
                 >
-                  {isDeletingGroup ? (
-                    <Loader2 size={16} className="animate-spin" />
-                  ) : (
-                    'Delete Group'
-                  )}
+                  {isDeletingGroup ? <Loader2 size={16} className="animate-spin" /> : 'Delete Group'}
                 </button>
               </div>
             </motion.div>
@@ -2471,42 +2951,45 @@ function DashboardContent() {
       {/* --- CONFIRM MEMBER REMOVE MODAL --- */}
       <AnimatePresence>
         {memberToDelete && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setMemberToDelete(null)}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]"
             />
 
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-sm bg-white rounded-[32px] p-6 shadow-2xl border border-slate-200"
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 24, scale: 0.98 }}
+              className="relative w-full sm:max-w-sm bg-white rounded-t-[28px] sm:rounded-[28px] p-6 shadow-2xl border border-slate-200"
             >
-              <div className="w-12 h-12 rounded-2xl bg-red-50 flex items-center justify-center text-red-600 mb-4">
-                <AlertTriangle size={24} />
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden" />
+              <div className="w-12 h-12 rounded-2xl bg-rose-50 flex items-center justify-center text-rose-600 mb-3">
+                <AlertTriangle size={22} />
               </div>
-              <h3 className="text-lg font-bold text-slate-900">Remove Member</h3>
-              <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-                Are you sure you want to remove <span className="font-bold text-slate-800">{memberToDelete.name}</span>? This will wipe their payment history for this group.
+              <h3 className="text-lg font-extrabold text-[#181A20]">Remove Member</h3>
+              <p className="text-xs sm:text-sm text-[#686B78] mt-1.5 leading-relaxed">
+                Remove <span className="font-bold text-[#181A20]">{memberToDelete.name}</span> from this group? This wipes their payment history in this group.
               </p>
 
-              <div className="mt-6 flex gap-2">
+              <div className="mt-5 flex gap-2.5">
                 <button
+                  type="button"
                   onClick={() => setMemberToDelete(null)}
-                  className="flex-1 h-11 rounded-xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 transition-all text-xs uppercase tracking-wider cursor-pointer"
+                  className="flex-1 h-11 rounded-2xl border border-[#ECEEF2] font-bold text-[#686B78] hover:bg-[#F8F9FB] text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleRemoveMember(false)}
                   disabled={isDeletingMember}
-                  className="flex-[2] h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black transition-all flex items-center justify-center gap-1.5 text-xs uppercase tracking-wider shadow-lg shadow-red-500/20 cursor-pointer disabled:opacity-50"
+                  className="flex-[2] h-11 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold flex items-center justify-center gap-1.5 text-xs shadow-md shadow-rose-600/20 cursor-pointer disabled:opacity-50"
                 >
-                  {isDeletingMember ? <Loader2 size={16} className="animate-spin" /> : <><UserX size={16} /> Remove Chit</>}
+                  {isDeletingMember ? <Loader2 size={16} className="animate-spin" /> : <><UserX size={15} /> Remove Chit</>}
                 </button>
               </div>
             </motion.div>
@@ -2517,40 +3000,43 @@ function DashboardContent() {
       {/* --- CONFIRM REMOVE ALL MEMBERS MODAL --- */}
       <AnimatePresence>
         {isRemoveAllModalOpen && selectedGroup && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsRemoveAllModalOpen(false)}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]"
             />
 
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-sm bg-white rounded-[32px] p-6 shadow-2xl border border-slate-200"
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 24, scale: 0.98 }}
+              className="relative w-full sm:max-w-sm bg-white rounded-t-[28px] sm:rounded-[28px] p-6 shadow-2xl border border-slate-200"
             >
-              <div className="w-12 h-12 rounded-2xl bg-red-100 flex items-center justify-center text-red-600 mb-4">
-                <Trash2 size={24} />
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden" />
+              <div className="w-12 h-12 rounded-2xl bg-rose-50 flex items-center justify-center text-rose-600 mb-3">
+                <Trash2 size={22} />
               </div>
-              <h3 className="text-lg font-bold text-slate-900">Remove All Members</h3>
-              <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-                Are you sure you want to remove <span className="font-bold text-slate-800">ALL members</span> from <span className="font-bold text-slate-800">{selectedGroup.name}</span>? This will completely clear all memberships and wipe all payment histories for this group.
+              <h3 className="text-lg font-extrabold text-[#181A20]">Remove All Members</h3>
+              <p className="text-xs sm:text-sm text-[#686B78] mt-1.5 leading-relaxed">
+                Remove <span className="font-bold text-[#181A20]">ALL members</span> from <span className="font-bold text-[#181A20]">{selectedGroup.name}</span>? All memberships and payment records will be cleared.
               </p>
 
-              <div className="mt-6 flex gap-3">
+              <div className="mt-5 flex gap-2.5">
                 <button
+                  type="button"
                   onClick={() => setIsRemoveAllModalOpen(false)}
-                  className="flex-1 h-11 rounded-xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 transition-all text-xs uppercase tracking-wider cursor-pointer"
+                  className="flex-1 h-11 rounded-2xl border border-[#ECEEF2] font-bold text-[#686B78] hover:bg-[#F8F9FB] text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
                   onClick={handleRemoveAllMembers}
                   disabled={isRemovingAllMembers}
-                  className="flex-1 h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black transition-all flex items-center justify-center gap-1.5 text-xs uppercase tracking-wider shadow-lg shadow-red-500/20 cursor-pointer disabled:opacity-50"
+                  className="flex-1 h-11 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold flex items-center justify-center gap-1.5 text-xs shadow-md shadow-rose-600/20 cursor-pointer disabled:opacity-50"
                 >
                   {isRemovingAllMembers ? <Loader2 size={16} className="animate-spin" /> : 'Remove All'}
                 </button>
@@ -2563,62 +3049,62 @@ function DashboardContent() {
       {/* --- MEMBER WELCOME WHATSAPP MODAL --- */}
       <AnimatePresence>
         {memberWelcomeModal?.isOpen && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setMemberWelcomeModal(null)}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]"
             />
 
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-md bg-white rounded-[32px] p-6 shadow-2xl border border-slate-200"
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 24, scale: 0.98 }}
+              className="relative w-full sm:max-w-md bg-white rounded-t-[28px] sm:rounded-[28px] p-6 shadow-2xl border border-slate-200 max-h-[90dvh] flex flex-col"
             >
-              <div className="flex items-start justify-between mb-4">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-600 shadow-sm border border-emerald-100">
-                  <CheckCircle2 size={24} />
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden shrink-0" />
+              <div className="flex items-start justify-between mb-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-600 border border-emerald-200">
+                  <CheckCircle2 size={22} />
                 </div>
                 <button
+                  type="button"
                   onClick={() => setMemberWelcomeModal(null)}
-                  className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition-colors"
+                  className="w-9 h-9 rounded-full bg-[#F4F5F7] hover:bg-slate-200 text-[#686B78] flex items-center justify-center cursor-pointer"
                 >
-                  <X size={20} />
+                  <X size={18} />
                 </button>
               </div>
-              <h3 className="text-xl font-black text-slate-900 leading-tight">
-                Member Registered!
-              </h3>
-              <p className="text-sm text-slate-500 mt-2 font-medium">
-                Send a welcome WhatsApp message to{' '}
-                <span className="font-bold text-slate-900">{memberWelcomeModal.member.name}</span>?
+              <h3 className="text-lg font-extrabold text-[#181A20]">Member Registered!</h3>
+              <p className="text-xs sm:text-sm text-[#686B78] mt-1">
+                Send a welcome WhatsApp message to <span className="font-bold text-[#181A20]">{memberWelcomeModal.member.name}</span>?
               </p>
 
-              <div className="mt-4 p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-inner focus-within:ring-2 focus-within:ring-emerald-500/20 transition-all">
+              <div className="mt-3.5 p-3.5 rounded-2xl bg-[#F8F9FB] border border-[#ECEEF2] flex-1 min-h-0">
                 <textarea
-                  className="w-full text-sm text-slate-700 bg-transparent outline-none resize-y min-h-[220px] max-h-[360px] leading-relaxed"
+                  className="w-full text-xs sm:text-sm text-[#181A20] bg-transparent outline-none resize-y min-h-[200px] max-h-[320px] leading-relaxed"
                   value={memberWelcomeModal.text}
                   onChange={(e) => setMemberWelcomeModal({ ...memberWelcomeModal, text: e.target.value })}
                 />
-                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-2 text-right">Editable Message</p>
               </div>
 
-              <div className="mt-6 flex gap-3">
+              <div className="mt-4 flex gap-2.5">
                 <button
+                  type="button"
                   onClick={() => setMemberWelcomeModal(null)}
-                  className="flex-1 h-12 rounded-2xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 transition-all text-xs uppercase tracking-wider"
+                  className="flex-1 h-11 rounded-2xl border border-[#ECEEF2] font-bold text-[#686B78] hover:bg-[#F8F9FB] text-xs cursor-pointer"
                 >
                   Skip
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     openWhatsApp(memberWelcomeModal.member.phone, memberWelcomeModal.text);
                     setMemberWelcomeModal(null);
                   }}
-                  className="flex-1 h-12 rounded-2xl bg-[#25D366] hover:bg-[#128C7E] text-white font-black transition-all flex items-center justify-center gap-2 text-xs uppercase tracking-wider shadow-lg shadow-green-500/20"
+                  className="flex-[2] h-11 rounded-2xl bg-[#25D366] hover:bg-[#1FB858] text-white font-extrabold flex items-center justify-center gap-2 text-xs shadow-md shadow-emerald-500/20 cursor-pointer"
                 >
                   <MessageCircle size={16} /> Send WhatsApp
                 </button>
@@ -2631,62 +3117,63 @@ function DashboardContent() {
       {/* --- WINNER WHATSAPP NOTIFICATION MODAL --- */}
       <AnimatePresence>
         {winnerMessageModal?.isOpen && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setWinnerMessageModal(null)}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]"
             />
 
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-md bg-white rounded-[32px] p-6 shadow-2xl border border-slate-200"
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 24, scale: 0.98 }}
+              className="relative w-full sm:max-w-md bg-white rounded-t-[28px] sm:rounded-[28px] p-6 shadow-2xl border border-slate-200"
             >
-              <div className="flex items-start justify-between mb-4">
-                <div className="w-12 h-12 rounded-2xl bg-amber-50 flex items-center justify-center text-amber-600 shadow-sm border border-amber-100">
-                  <Trophy size={24} />
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden" />
+              <div className="flex items-start justify-between mb-3">
+                <div className="w-11 h-11 rounded-2xl bg-amber-50 flex items-center justify-center text-amber-600 border border-amber-200">
+                  <Trophy size={22} />
                 </div>
                 <button
+                  type="button"
                   onClick={() => setWinnerMessageModal(null)}
-                  className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition-colors"
+                  className="w-9 h-9 rounded-full bg-[#F4F5F7] hover:bg-slate-200 text-[#686B78] flex items-center justify-center cursor-pointer"
                 >
-                  <X size={20} />
+                  <X size={18} />
                 </button>
               </div>
-              <h3 className="text-xl font-black text-slate-900 leading-tight">
-                Winner Updated!
-              </h3>
-              <p className="text-sm text-slate-500 mt-2 font-medium">
-                Do you want to send a congratulatory WhatsApp message to <span className="font-bold text-slate-900">{winnerMessageModal.winner.name}</span>?
+              <h3 className="text-lg font-extrabold text-[#181A20]">Winner Updated!</h3>
+              <p className="text-xs sm:text-sm text-[#686B78] mt-1">
+                Send congratulatory WhatsApp alert to <span className="font-bold text-[#181A20]">{winnerMessageModal.winner.name}</span>?
               </p>
 
-              <div className="mt-4 p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-inner focus-within:ring-2 focus-within:ring-blue-500/20 transition-all">
+              <div className="mt-3.5 p-3.5 rounded-2xl bg-[#F8F9FB] border border-[#ECEEF2]">
                 <textarea
-                  className="w-full text-sm text-slate-700 bg-transparent outline-none resize-none min-h-[100px]"
+                  className="w-full text-xs sm:text-sm text-[#181A20] bg-transparent outline-none resize-none min-h-[110px] leading-relaxed"
                   value={winnerMessageModal.text}
                   onChange={(e) => setWinnerMessageModal({ ...winnerMessageModal, text: e.target.value })}
                 />
-                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-2 text-right">Editable Message</p>
               </div>
 
-              <div className="mt-6 flex gap-3">
+              <div className="mt-4 flex gap-2.5">
                 <button
+                  type="button"
                   onClick={() => setWinnerMessageModal(null)}
-                  className="flex-1 h-12 rounded-2xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 transition-all text-xs uppercase tracking-wider"
+                  className="flex-1 h-11 rounded-2xl border border-[#ECEEF2] font-bold text-[#686B78] hover:bg-[#F8F9FB] text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     const url = `https://wa.me/91${winnerMessageModal.winner.phone}?text=${encodeURIComponent(winnerMessageModal.text)}`;
                     window.open(url, '_blank');
                     setWinnerMessageModal(null);
                   }}
-                  className="flex-1 h-12 rounded-2xl bg-[#25D366] hover:bg-[#128C7E] text-white font-black transition-all flex items-center justify-center gap-2 text-xs uppercase tracking-wider shadow-lg shadow-green-500/20"
+                  className="flex-[2] h-11 rounded-2xl bg-[#25D366] hover:bg-[#1FB858] text-white font-extrabold flex items-center justify-center gap-2 text-xs shadow-md shadow-emerald-500/20 cursor-pointer"
                 >
                   <MessageCircle size={16} /> Send Message
                 </button>
@@ -2699,38 +3186,41 @@ function DashboardContent() {
       {/* --- CONFIRM REMOVE SELECTED MEMBERS MODAL --- */}
       <AnimatePresence>
         {isRemoveSelectedModalOpen && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsRemoveSelectedModalOpen(false)}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]"
             />
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-sm bg-white rounded-[32px] p-6 shadow-2xl border border-slate-200"
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 24, scale: 0.98 }}
+              className="relative w-full sm:max-w-sm bg-white rounded-t-[28px] sm:rounded-[28px] p-6 shadow-2xl border border-slate-200"
             >
-              <div className="w-12 h-12 rounded-2xl bg-orange-100 flex items-center justify-center text-orange-600 mb-4">
-                <UserX size={24} />
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden" />
+              <div className="w-12 h-12 rounded-2xl bg-[#FFF3EC] flex items-center justify-center text-[#FF5200] mb-3">
+                <UserX size={22} />
               </div>
-              <h3 className="text-lg font-bold text-slate-900">Remove Selected Members</h3>
-              <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-                Are you sure you want to remove <span className="font-bold text-slate-800">{selectedMembershipIds.length} selected member(s)</span> from <span className="font-bold text-slate-800">{selectedGroup?.name}</span>? Their payment history will be wiped.
+              <h3 className="text-lg font-extrabold text-[#181A20]">Remove Selected Members</h3>
+              <p className="text-xs sm:text-sm text-[#686B78] mt-1.5 leading-relaxed">
+                Remove <span className="font-bold text-[#181A20]">{selectedMembershipIds.length} selected member(s)</span> from <span className="font-bold text-[#181A20]">{selectedGroup?.name}</span>? Their payment history will be wiped.
               </p>
-              <div className="mt-6 flex gap-3">
+              <div className="mt-5 flex gap-2.5">
                 <button
+                  type="button"
                   onClick={() => setIsRemoveSelectedModalOpen(false)}
-                  className="flex-1 h-11 rounded-xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 transition-all text-xs uppercase tracking-wider cursor-pointer"
+                  className="flex-1 h-11 rounded-2xl border border-[#ECEEF2] font-bold text-[#686B78] hover:bg-[#F8F9FB] text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
                   onClick={handleRemoveSelected}
                   disabled={isRemovingSelected}
-                  className="flex-1 h-11 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-black transition-all flex items-center justify-center gap-1.5 text-xs uppercase tracking-wider shadow-lg shadow-orange-500/20 cursor-pointer disabled:opacity-50"
+                  className="flex-1 h-11 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-extrabold flex items-center justify-center gap-1.5 text-xs shadow-md shadow-[#FF5200]/20 cursor-pointer disabled:opacity-50"
                 >
                   {isRemovingSelected ? <Loader2 size={16} className="animate-spin" /> : `Remove ${selectedMembershipIds.length}`}
                 </button>
@@ -2742,72 +3232,74 @@ function DashboardContent() {
 
       <AnimatePresence>
         {editMemberModal.isOpen && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setEditMemberModal({ isOpen: false, membershipId: '', userId: '', name: '', phone: '', chitCount: 1, initialChitCount: 1 })}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]"
             />
 
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-sm bg-white rounded-[32px] p-6 shadow-2xl border border-slate-200"
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 24, scale: 0.98 }}
+              className="relative w-full sm:max-w-sm bg-white rounded-t-[28px] sm:rounded-[28px] p-6 shadow-2xl border border-slate-200"
             >
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden" />
               <div className="flex items-start justify-between mb-4">
                 <div>
-                  <h3 className="text-lg font-bold text-slate-900">Edit Member Details</h3>
-                  <p className="text-xs text-slate-500 mt-1">Update how this member's name appears in this group</p>
+                  <h3 className="text-lg font-extrabold text-[#181A20]">Edit Member Details</h3>
+                  <p className="text-xs text-[#686B78] mt-0.5">Update display name or mobile number</p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setEditMemberModal({ isOpen: false, membershipId: '', userId: '', name: '', phone: '', chitCount: 1, initialChitCount: 1 })}
-                  className="p-1 rounded-xl hover:bg-slate-100 text-slate-400 transition-colors"
+                  className="w-9 h-9 rounded-full bg-[#F4F5F7] hover:bg-slate-200 text-[#686B78] flex items-center justify-center cursor-pointer"
                 >
-                  <X size={20} />
+                  <X size={18} />
                 </button>
               </div>
 
               <form onSubmit={handleUpdateMemberDetails} className="space-y-4">
                 <div>
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1 mb-2 block">Member Name *</label>
+                  <label className="text-xs font-bold text-[#181A20] mb-1.5 block">Member Name *</label>
                   <input
                     required
                     type="text"
                     value={editMemberModal.name}
-                    onChange={(e) => setEditMemberModal(prev => ({ ...prev, name: e.target.value }))}
+                    onChange={(e) => setEditMemberModal((prev) => ({ ...prev, name: e.target.value }))}
                     placeholder="Enter name"
-                    className="w-full h-12 px-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-sm font-semibold"
+                    className="w-full h-12 px-3.5 rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] focus:bg-white focus:border-[#FF5200] focus:outline-none focus:ring-3 focus:ring-[#FF5200]/15 text-sm font-semibold text-[#181A20]"
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1 block">Mobile Number</label>
+                <div>
+                  <label className="text-xs font-bold text-[#181A20] mb-1.5 block">Mobile Number</label>
                   <input
                     type="text"
                     value={editMemberModal.phone}
-                    onChange={(e) => setEditMemberModal(prev => ({ ...prev, phone: e.target.value }))}
+                    onChange={(e) => setEditMemberModal((prev) => ({ ...prev, phone: e.target.value }))}
                     placeholder="Enter mobile number"
-                    className="w-full h-12 px-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-sm font-semibold"
+                    className="w-full h-12 px-3.5 rounded-2xl border border-[#E2E5EC] bg-[#F8F9FB] focus:bg-white focus:border-[#FF5200] focus:outline-none focus:ring-3 focus:ring-[#FF5200]/15 text-sm font-semibold text-[#181A20]"
                   />
                 </div>
 
-                <div className="pt-2 flex gap-3">
+                <div className="pt-2 flex gap-2.5">
                   <button
                     type="button"
                     onClick={() => setEditMemberModal({ isOpen: false, membershipId: '', userId: '', name: '', phone: '', chitCount: 1, initialChitCount: 1 })}
-                    className="flex-1 h-12 rounded-xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 transition-all text-xs uppercase tracking-wider"
+                    className="flex-1 h-12 rounded-2xl border border-[#ECEEF2] font-bold text-[#686B78] hover:bg-[#F8F9FB] text-xs cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={isUpdatingMemberDetails}
-                    className="flex-[2] h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black transition-all flex items-center justify-center gap-2 text-xs uppercase tracking-wider shadow-lg shadow-blue-500/20 disabled:opacity-75"
+                    className="flex-[2] h-12 rounded-2xl bg-[#FF5200] hover:bg-[#E64A00] text-white font-extrabold flex items-center justify-center gap-2 text-xs shadow-md shadow-[#FF5200]/20 disabled:opacity-75 cursor-pointer"
                   >
-                    {isUpdatingMemberDetails ? <Loader2 className="animate-spin" size={16} /> : "Save Changes"}
+                    {isUpdatingMemberDetails ? <Loader2 className="animate-spin" size={16} /> : 'Save Changes'}
                   </button>
                 </div>
               </form>
